@@ -1,0 +1,100 @@
+{
+    "type": "guess-number-pro",
+    "name": "猜数字 Pro Plus",
+    "description": "双人的猜数字游戏，添加了新的机制。是AIGA的默认测试游戏。",
+    "module": "guess_number_pro",
+    "version": "0.1.5",
+
+    "extra": {
+        "author": "AIGA Contributors",
+        "license": "MIT"
+    },
+    
+    "config": {
+        "random_range": {
+            "type": "group",
+            "name": "随机范围",
+            "description": "随机数的范围。",
+            "values": {
+                "min": {
+                    "type": "int",
+                    "name": "最小值",
+                    "description": "随机数的下限。",
+                    "default": 1
+                },
+                "max": {
+                    "type": "int",
+                    "name": "最大值",
+                    "description": "随机数的上限。",
+                    "default": 100
+                }
+            }
+        },
+        "winner_judge": {
+            "type": "group",
+            "name": "判断赢家",
+            "description": "判断赢家的方式。",
+            "values": {
+                "round": {
+                    "type": "int",
+                    "name": "最大轮数",
+                    "description": "最多的游玩轮数。",
+                    "default": 3
+                },
+                "target": {
+                    "type": "int",
+                    "name": "目标轮数",
+                    "description": "获胜所需要的目标轮数。",
+                    "default": 2
+                }
+            }
+        },
+        "max_guess": {
+            "type": "int",
+            "name": "最大猜测次数",
+            "description": "单轮中最多的猜测次数。",
+            "default": 20
+        },
+        "guess_timeout": {
+            "type": "int",
+            "name": "猜测超时时间",
+            "description": "每个猜测的超时时间。",
+            "default": 120
+        },
+        "range_decrease": {
+            "type": "group",
+            "name": "范围减少",
+            "description": "每次轮后，范围减少的值。",
+            "values": {
+                "enabled": {
+                    "type": "bool",
+                    "name": "是否启用",
+                    "description": "是否启用范围减少。",
+                    "default": true
+                },
+                "value": {
+                    "type": "int",
+                    "name": "减少值",
+                    "description": "范围减少的值。",
+                    "default": 10
+                }
+            }
+        }
+    },
+
+    "files": {
+        "client": [
+            { "path": "files/renderer.py", "prefix": "files/", "type": "renderer" },
+            { "path": "files/__init__.py", "prefix": "files/", "type": "renderer" },
+            { "path": "files/inner/__init__.py", "prefix": "files/", "type": "renderer" },
+            { "path": "files/visualizer.js", "prefix": "files/", "type": "visualizer_index" }
+        ],
+        "backend": [
+            "__init__.py",
+            "actions.py",
+            "game.py",
+            "state.py",
+            "types.py"
+        ]
+    }
+}

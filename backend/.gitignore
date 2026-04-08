@@ -1,0 +1,5 @@
+.env
+/app/static/
+/data/
+/app/games/*
+!/app/games/__init__.py

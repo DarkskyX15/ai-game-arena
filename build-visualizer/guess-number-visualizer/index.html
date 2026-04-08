@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>猜数字游戏 Visualizer</title>
+  <style>
+    body {
+      margin: 0;
+      padding: 20px;
+      font-family: system-ui, -apple-system, sans-serif;
+      background: #f5f5f5;
+    }
+    #game-container {
+      max-width: 900px;
+      margin: 0 auto;
+      background: white;
+      border-radius: 16px;
+      box-shadow: 0 4px 20px rgba(0,0,0,0.1);
+      min-height: 600px;
+    }
+  </style>
+</head>
+<body>
+  <div id="game-container"></div>
+
+  <script type="module">
+    import './src/visualizer.js';
+
+    // 开发测试用的模拟上下文
+    const mockContext = {
+      gameId: 'test-game-001',
+      gameType: 'guess_number',
+      playerId: 'player-1',
+      mode: 'player',
+      getState: () => ({
+        state: {
+          game_id: 'test-game-001',
+          status: 'playing',
+          players: [
+            { id: 'player-1', user_id: 'user-1', nickname: '玩家1', wins: 1, is_current: true },
+            { id: 'player-2', user_id: 'user-2', nickname: '玩家2', wins: 0, is_current: false }
+          ],
+          config: {
+            random_range: { min: 1, max: 100 },
+            winner_judge: { round: 3, target: 2 },
+            max_guess: 20,
+            guess_timeout: 120,
+            range_decrease: { enabled: true, value: 10 }
+          },
+          current_round: 2,
+          total_rounds: 3,
+          target_wins: 2,
+          round_state: {
+            round_number: 2,
+            target_number: 42,
+            current_range: { min: 30, max: 80 },
+            original_range: { min: 1, max: 90 },
+            guesses_remaining: 15,
+            guesses_used: 5,
+            current_player_idx: 0,
+            guess_history: [
+              { player_id: 'player-1', player_nickname: '玩家1', number: 50, result: 'higher', timestamp: Date.now() - 30000 },
+              { player_id: 'player-2', player_nickname: '玩家2', number: 30, result: 'lower', timestamp: Date.now() - 20000 },
+              { player_id: 'player-1', player_nickname: '玩家1', number: 40, result: 'lower', timestamp: Date.now() - 10000 }
+            ]
+          }
+        },
+        version: 1
+      }),
+      sendGameEvent: async (eventType, data) => {
+        console.log('Send game event:', eventType, data);
+        // 模拟发送事件
+        await new Promise(resolve => setTimeout(resolve, 100));
+      }
+    };
+
+    // 创建并初始化 visualizer
+    const container = document.getElementById('game-container');
+    const visualizer = window.createVisualizer();
+    visualizer.initialize(container, mockContext);
+
+    // 暴露到全局以便调试
+    window.visualizer = visualizer;
+    window.mockContext = mockContext;
+  </script>
+</body>
+</html>
