@@ -42,13 +42,13 @@ const router = createRouter({
       path: '/room/:id',
       name: 'GameRoom',
       component: () => import('@/views/game/GameRoom.vue'),
-      meta: { requiresAuth: true, mode: 'play' },
+      meta: { requiresAuth: true, mode: 'play', fullscreen: true },
     },
     {
       path: '/watch/:id',
       name: 'GameWatch',
       component: () => import('@/views/game/GameRoom.vue'),
-      meta: { requiresAuth: true, mode: 'watch' },
+      meta: { requiresAuth: true, mode: 'watch', fullscreen: true },
     },
     {
       path: '/admin',

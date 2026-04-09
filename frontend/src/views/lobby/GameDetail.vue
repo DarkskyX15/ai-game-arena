@@ -379,6 +379,10 @@ function handleBack() {
 }
 
 .game-header-card {
+  :deep(.el-card) {
+    border: none;
+  }
+
   :deep(.el-card__body) {
     padding: 20px;
   }
