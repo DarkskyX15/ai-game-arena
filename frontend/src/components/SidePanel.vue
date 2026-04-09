@@ -157,7 +157,7 @@ const emit = defineEmits<{
 
 const canStart = computed(() => {
   if (!props.game) return false
-  return props.game.players.length >= 2
+  return props.game.players.length >= 0
 })
 
 const statusType = computed(() => {
