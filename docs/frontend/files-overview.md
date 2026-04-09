@@ -232,13 +232,21 @@ frontend/src/
 **主要功能**:
 - WebSocket 连接管理
 - 游戏状态显示
-- 可视化渲染
+- 可视化渲染（全屏显示）
 - 游戏事件发送
 - 玩家交互
+- 可展开侧边面板（SidePanel）
+- 安全确认覆盖层（SecurityConfirmOverlay）
 
 **模式区分**:
 - `play` 模式：参与游戏，可以发送事件
 - `watch` 模式：观看游戏，只接收状态
+
+**全屏模式**:
+- 通过路由 `meta.fullscreen: true` 设置
+- 不显示 Header 和 Footer
+- VisualizerLoader 占满整个视口
+- 侧边面板悬浮覆盖在视口之上
 
 ### auth/
 
@@ -304,12 +312,58 @@ frontend/src/
 
 **Props**:
 - `gameType` - 游戏类型
+- `gameId` - 游戏ID
+- `mode` - 模式（'player' | 'viewer'）
 
 **功能**:
 - 加载游戏可视化组件
 - 显示加载进度
 - 错误处理和重试
 - 渲染游戏状态
+
+### 游戏房间组件
+
+#### SidePanel.vue
+
+**功能**: 可展开侧边面板组件
+
+**Props**:
+- `game` - 游戏信息
+- `mode` - 模式（'player' | 'viewer'）
+- `isHost` - 是否为房主
+- `currentUserId` - 当前用户ID
+- `isOpen` - 是否展开
+
+**功能**:
+- 显示平台 Logo 和当前模式
+- 显示游戏房间基本信息
+- 显示操作按钮（开始游戏、退出房间）
+- 显示玩家列表和在线状态
+- 支持手动刷新数据
+- 展开/收起动画
+
+#### SecurityConfirmOverlay.vue
+
+**功能**: 安全确认覆盖层组件
+
+**Props**:
+- `gameType` - 游戏类型
+- `visible` - 是否显示
+
+**功能**:
+- 显示安全警告信息
+- 显示游戏类型和来源（当前 host）
+- 确认/取消按钮
+- 返回大厅功能
+
+#### OpenPanelButton.vue
+
+**功能**: 展开侧边面板按钮组件
+
+**功能**:
+- 悬浮在游戏视口上
+- 点击展开侧边面板
+- 面板展开时自动隐藏
 
 ### config-form/
 

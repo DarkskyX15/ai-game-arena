@@ -87,7 +87,7 @@ frontend/
 │   │   │   ├── GameDetail.vue
 │   │   │   └── CreateGame.vue
 │   │   ├── game/              # 游戏房间页面
-│   │   │   └── GameRoom.vue
+│   │   │   └── GameRoom.vue   # 全屏游戏房间（支持 play/watch）
 │   │   ├── auth/              # 认证相关页面
 │   │   │   ├── Login.vue
 │   │   │   ├── Register.vue
@@ -100,12 +100,15 @@ frontend/
 │   │   └── error/             # 错误页面
 │   │       └── 404.vue
 │   ├── components/             # 可复用组件
-│   │   ├── game/
+│   │   ├── game/              # 游戏相关组件
 │   │   │   ├── GameCard.vue
 │   │   │   └── VisualizerLoader.vue
-│   │   ├── config-form/
+│   │   ├── config-form/       # 配置表单组件
 │   │   │   └── ConfigItem.vue
-│   │   └── GameConfigForm.vue
+│   │   ├── SidePanel.vue      # 可展开侧边面板
+│   │   ├── SecurityConfirmOverlay.vue  # 安全确认覆盖层
+│   │   ├── OpenPanelButton.vue         # 展开面板按钮
+│   │   └── GameConfigForm.vue          # 游戏配置表单
 │   ├── composables/            # 组合式函数
 │   │   ├── useVisualizerLoader.ts   # Visualizer 加载
 │   │   └── useGameClientCore.ts     # 游戏客户端核心

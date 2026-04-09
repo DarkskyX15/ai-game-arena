@@ -78,8 +78,8 @@ const router = createRouter({
 | 路由 | 名称 | 组件 | 说明 | Meta |
 |------|------|------|------|------|
 | `/game/create` | CreateGame | CreateGame.vue | 创建游戏 | `requiresAuth` |
-| `/room/:id` | GameRoom | GameRoom.vue | 游戏房间（参与） | `requiresAuth`, `mode: 'play'` |
-| `/watch/:id` | GameWatch | GameRoom.vue | 游戏房间（观看） | `requiresAuth`, `mode: 'watch'` |
+| `/room/:id` | GameRoom | GameRoom.vue | 游戏房间（参与） | `requiresAuth`, `mode: 'play'`, `fullscreen: true` |
+| `/watch/:id` | GameWatch | GameRoom.vue | 游戏房间（观看） | `requiresAuth`, `mode: 'watch'`, `fullscreen: true` |
 
 ### 管理后台路由
 
@@ -136,6 +136,7 @@ router.beforeEach(async (to, _from, next) => {
 | `requiresAuth` | boolean | 需要登录才能访问 |
 | `requiresAdmin` | boolean | 需要管理员权限 |
 | `mode` | string | 游戏模式：`play` 或 `watch` |
+| `fullscreen` | boolean | 全屏模式，不显示 Header/Footer |
 
 ---
 
@@ -198,8 +199,30 @@ const gameId = route.params.id as string
 ```typescript
 const route = useRoute()
 const isPlayMode = route.meta.mode === 'play'
+const isWatchMode = route.meta.mode === 'watch'
 const connectionType = isPlayMode ? 'player' : 'viewer'
 ```
+
+### 全屏模式实现
+
+在 App.vue 中通过路由 `meta.fullscreen` 控制布局显示：
+
+```typescript
+const showLayout = computed(() => {
+  // 登录/注册页面不使用布局
+  if (noLayoutRoutes.includes(route.path)) return false
+  // 管理后台使用自己的布局，不使用 MainLayout
+  if (route.path.startsWith('/admin')) return false
+  // 全屏模式（如游戏房间）不使用 MainLayout
+  if (route.meta.fullscreen) return false
+  return true
+})
+```
+
+全屏模式下：
+- 不显示 MainLayout（无 Header/Footer）
+- VisualizerLoader 占满整个视口
+- 侧边面板（SidePanel）悬浮覆盖在视口之上
 
 ---
 
