@@ -1,0 +1,42 @@
+{
+  "common": {
+    "confirm": "确认",
+    "cancel": "取消",
+    "save": "保存",
+    "delete": "删除",
+    "edit": "编辑",
+    "create": "创建",
+    "search": "搜索",
+    "loading": "加载中...",
+    "success": "操作成功",
+    "error": "操作失败",
+    "back": "返回"
+  },
+  "nav": {
+    "home": "首页",
+    "games": "游戏",
+    "profile": "个人中心",
+    "settings": "设置",
+    "logout": "退出登录"
+  },
+  "game": {
+    "title": "游戏大厅",
+    "createRoom": "创建房间",
+    "joinRoom": "加入房间",
+    "roomId": "房间号",
+    "playerCount": "玩家数",
+    "status": {
+      "waiting": "等待中",
+      "playing": "游戏中",
+      "ended": "已结束"
+    }
+  },
+  "auth": {
+    "login": "登录",
+    "register": "注册",
+    "username": "用户名",
+    "password": "密码",
+    "email": "邮箱",
+    "forgotPassword": "忘记密码?"
+  }
+}
