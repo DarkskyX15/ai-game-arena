@@ -1,5 +1,32 @@
 <template>
   <div class="game-room-fullscreen">
+    <!-- 错误详情对话框 -->
+    <el-dialog
+      v-model="errorDialogVisible"
+      :title="errorDialogTitle"
+      width="600px"
+      class="error-detail-dialog"
+      :close-on-click-modal="false"
+    >
+      <div class="error-content">
+        <div class="error-message-box">
+          <el-icon class="error-icon"><CircleCloseFilled /></el-icon>
+          <span class="error-text">{{ errorDialogMessage }}</span>
+        </div>
+        <div class="error-details-section">
+          <div class="section-title">响应详情</div>
+          <div class="code-block">
+            <pre>{{ errorDialogDetails }}</pre>
+          </div>
+        </div>
+      </div>
+      <template #footer>
+        <el-button type="primary" @click="errorDialogVisible = false">
+          确定
+        </el-button>
+      </template>
+    </el-dialog>
+
     <!-- 安全确认 Overlay -->
     <SecurityConfirmOverlay
       :game-type="gameType"
@@ -50,6 +77,7 @@
 import { ref, computed, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { CircleCloseFilled } from '@element-plus/icons-vue'
 import { useGameStateStore } from '@/stores/gameState'
 import { useAuthStore } from '@/stores/auth'
 import { gamesApi } from '@/api'
@@ -87,10 +115,26 @@ const isPanelOpen = ref(false)
 // 连接状态
 const connectionStatus = ref<GameClientStatus>('idle')
 
+// 错误对话框状态
+const errorDialogVisible = ref(false)
+const errorDialogTitle = ref('')
+const errorDialogMessage = ref('')
+const errorDialogDetails = ref('')
+
 // 计算属性
 const gameType = computed(() => game.value?.game_type || '')
 const currentUserId = computed(() => authStore.user?.user_id || '')
 const isHost = computed(() => game.value?.host_user_id === currentUserId.value)
+
+/**
+ * 显示错误详情对话框
+ */
+function showErrorDialog(title: string, message: string, details: any) {
+  errorDialogTitle.value = title
+  errorDialogMessage.value = message
+  errorDialogDetails.value = typeof details === 'string' ? details : JSON.stringify(details, null, 2)
+  errorDialogVisible.value = true
+}
 
 // 事件处理函数
 
@@ -166,7 +210,12 @@ async function fetchGameInfo() {
       error.value = '游戏不存在'
     }
   } catch (err: any) {
-    error.value = err.response?.data?.error || '获取游戏信息失败'
+    const errorData = err.response?.data
+    const errorMessage = errorData?.error || errorData?.detail?.message || '获取游戏信息失败'
+    const errorDetails = JSON.stringify(errorData, null, 2)
+    
+    error.value = errorMessage
+    showErrorDialog('获取游戏信息失败', errorMessage, errorDetails)
     console.error('获取游戏信息失败:', err)
   } finally {
     loading.value = false
@@ -199,7 +248,12 @@ async function handleStartGame() {
     await fetchGameInfo()
   } catch (err: any) {
     if (err !== 'cancel') {
-      ElMessage.error(err.response?.data?.error || '开始游戏失败')
+      const errorData = err.response?.data
+      const errorMessage = errorData?.error || errorData?.detail?.message || '开始游戏失败'
+      const errorDetails = JSON.stringify(errorData, null, 2)
+      
+      showErrorDialog('开始游戏失败', errorMessage, errorDetails)
+      ElMessage.error(errorMessage)
     }
   }
 }
@@ -282,5 +336,97 @@ onMounted(async () => {
 .slide-right-leave-to {
   transform: translateX(100%);
   opacity: 0;
+}
+
+// 错误详情对话框样式
+.error-detail-dialog {
+  :deep(.el-dialog__header) {
+    margin-right: 0;
+    padding: 20px 24px;
+    border-bottom: 1px solid #e4e7ed;
+
+    .el-dialog__title {
+      font-weight: 600;
+      color: #303133;
+    }
+  }
+
+  :deep(.el-dialog__body) {
+    padding: 24px;
+  }
+
+  :deep(.el-dialog__footer) {
+    padding: 16px 24px;
+    border-top: 1px solid #e4e7ed;
+  }
+
+  .error-content {
+    .error-message-box {
+      display: flex;
+      align-items: center;
+      padding: 16px;
+      background: #fef0f0;
+      border-radius: 8px;
+      border-left: 4px solid #f56c6c;
+      margin-bottom: 20px;
+
+      .error-icon {
+        font-size: 24px;
+        color: #f56c6c;
+        margin-right: 12px;
+        flex-shrink: 0;
+      }
+
+      .error-text {
+        font-size: 15px;
+        color: #606266;
+        font-weight: 500;
+        line-height: 1.5;
+      }
+    }
+
+    .error-details-section {
+      .section-title {
+        font-size: 13px;
+        color: #909399;
+        font-weight: 600;
+        margin-bottom: 10px;
+        text-transform: uppercase;
+        letter-spacing: 0.5px;
+      }
+
+      .code-block {
+        background: #f8f9fa;
+        border: 1px solid #e4e7ed;
+        border-radius: 8px;
+        overflow: hidden;
+
+        pre {
+          margin: 0;
+          padding: 16px;
+          font-family: 'Consolas', 'Monaco', 'Courier New', monospace;
+          font-size: 13px;
+          line-height: 1.6;
+          color: #606266;
+          max-height: 400px;
+          overflow: auto;
+          white-space: pre-wrap;
+          word-wrap: break-word;
+        }
+      }
+    }
+  }
+}
+
+@media (max-width: 768px) {
+  .error-detail-dialog {
+    width: 90% !important;
+
+    .error-content {
+      .code-block pre {
+        max-height: 300px;
+      }
+    }
+  }
 }
 </style>
