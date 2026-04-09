@@ -43,6 +43,7 @@
 import { ref, watch, onMounted, onUnmounted } from 'vue'
 import { useVisualizerLoader } from '@/composables/useVisualizerLoader'
 import { useGameClientCore, type GameClientStatus } from '@/composables/useGameClientCore'
+import { useGameStateStore } from '@/stores/gameState'
 import type { VisualizerContext } from '@/types'
 
 /**
@@ -80,13 +81,15 @@ const containerRef = ref<HTMLElement>()
 const loadingText = ref('初始化...')
 
 /**
- * 初始化两个独立的 composable
+ * 初始化 composables
  * 
  * useVisualizerLoader: 负责 Visualizer 的加载、缓存、生命周期
  * useGameClientCore: 负责 WebSocket 连接、消息接收与分发
+ * useGameStateStore: 负责游戏状态管理
  */
 const visualizerLoader = useVisualizerLoader()
 const gameClientCore = useGameClientCore()
+const gameStateStore = useGameStateStore()
 
 // 解构 visualizerLoader 的状态和方法
 const {
@@ -159,8 +162,8 @@ async function load() {
       playerId: gameClientCore.playerId.value,
       mode: props.mode,
       getState: () => ({
-        state: gameClientCore.currentGameType.value,
-        version: 0
+        state: gameStateStore.currentState,
+        version: gameStateStore.stateVersion
       }),
       sendGameEvent: async (eventType: string, data: any) => {
         await gameClientCore.sendGameEvent(eventType, data)
