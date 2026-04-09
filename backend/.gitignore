@@ -3,3 +3,4 @@
 /data/
 /app/games/*
 !/app/games/__init__.py
+/app/games.json
