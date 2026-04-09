@@ -68,9 +68,11 @@ AIGA 使用版本号管理状态同步：
 #### Config（配置）
 ```python
 {
-    "{配置项}": {类型}         # 配置项说明
+    "{配置项}": {类型}         # 配置项说明（来自 game.json 的可配置项）
 }
 ```
+
+**说明**: Config 中的字段对应 `game_rule.md` 中定义的可配置项，这些值在游戏创建时由用户设置，通过 `setup()` 方法传入游戏。
 
 ## 2. 敏感信息识别
 
@@ -208,13 +210,16 @@ def filter_state(full_state: dict, player_id: str) -> dict:
 #### GameConfig（游戏配置）
 ```python
 {
-    "min_number": int,      # 最小数字
-    "max_number": int,      # 最大数字
-    "max_guesses": int,     # 最大猜测次数
-    "target_wins": int,     # 目标胜场
-    "range_decrease": int   # 范围衰减值
+    "min_number": int,                 # 最小数字（来自 game.json 配置）
+    "max_number": int,                 # 最大数字（来自 game.json 配置）
+    "max_guesses": int,                # 最大猜测次数（来自 game.json 配置）
+    "target_wins": int,                # 目标胜场（来自 game.json 配置）
+    "range_decrease_enabled": bool,    # 是否启用范围衰减（来自 game.json 配置）
+    "range_decrease_value": int        # 范围衰减值（来自 game.json 配置）
 }
 ```
+
+**说明**: GameConfig 中的字段对应 `game_rule.md` 中定义的可配置项，这些值在游戏创建时由用户通过前端界面设置，通过 `setup()` 方法传入游戏。
 
 #### RoundState（回合状态）
 ```python

@@ -57,7 +57,7 @@ game-modules/{game_name}/
 ### 职责
 定义游戏中使用的所有类型、枚举和数据类。
 
-### 必须定义的内容
+### 可能的内容
 
 ```python
 from enum import Enum
@@ -96,25 +96,49 @@ class PlayerInfo:
 # 游戏配置数据类
 @dataclass
 class GameConfig:
-    # 定义配置项
+    """游戏配置 - 对应 game_rule.md 中定义的可配置项"""
+    # 随机数范围配置
     min_number: int = 1
     max_number: int = 100
+    # 游戏流程配置
     max_guesses: int = 20
+    target_wins: int = 3
+    # 范围衰减配置
+    range_decrease_enabled: bool = True
+    range_decrease_value: int = 10
     
     @classmethod
     def from_dict(cls, config: Dict[str, Any]) -> "GameConfig":
+        """从字典创建配置对象 - 使用 game.json 中的默认值"""
         return cls(
             min_number=config.get("min_number", 1),
             max_number=config.get("max_number", 100),
-            max_guesses=config.get("max_guesses", 20)
+            max_guesses=config.get("max_guesses", 20),
+            target_wins=config.get("target_wins", 3),
+            range_decrease_enabled=config.get("range_decrease_enabled", True),
+            range_decrease_value=config.get("range_decrease_value", 10)
         )
     
     def to_dict(self) -> Dict[str, Any]:
         return {
             "min_number": self.min_number,
             "max_number": self.max_number,
-            "max_guesses": self.max_guesses
+            "max_guesses": self.max_guesses,
+            "target_wins": self.target_wins,
+            "range_decrease_enabled": self.range_decrease_enabled,
+            "range_decrease_value": self.range_decrease_value
         }
+    
+    def validate(self) -> None:
+        """验证配置合法性 - 对应 game_logic.md 中的配置验证规则"""
+        if self.min_number >= self.max_number:
+            raise ValueError("min_number must be less than max_number")
+        if self.max_guesses < 1:
+            raise ValueError("max_guesses must be at least 1")
+        if self.target_wins < 1:
+            raise ValueError("target_wins must be at least 1")
+        if self.range_decrease_value >= (self.max_number - self.min_number) // 2:
+            raise ValueError("range_decrease_value is too large")
 ```
 
 ### 参考实现
@@ -262,6 +286,7 @@ class MyGame(GameInterface):
     def setup(self, config: Dict[str, Any]) -> None:
         """设置游戏配置"""
         game_config = GameConfig.from_dict(config)
+        # 验证游戏配置 ...
         self.state.setup(game_config)
     
     def get_state(self) -> Dict[str, Any]:
@@ -552,17 +577,55 @@ if (typeof module !== 'undefined' && module.exports) {
     },
     
     "config": {
-        "param1": {
-            "type": "int",
-            "name": "参数1",
-            "description": "参数说明",
-            "default": 10
+        "random_range": {
+            "type": "group",
+            "name": "随机范围",
+            "description": "随机数的范围。",
+            "values": {
+                "min_number": {
+                    "type": "int",
+                    "name": "最小值",
+                    "description": "随机数的下限。",
+                    "default": 1
+                },
+                "max_number": {
+                    "type": "int",
+                    "name": "最大值",
+                    "description": "随机数的上限。",
+                    "default": 100
+                }
+            }
         },
-        "param2": {
-            "type": "bool",
-            "name": "参数2",
-            "description": "参数说明",
-            "default": true
+        "max_guesses": {
+            "type": "int",
+            "name": "最大猜测次数",
+            "description": "单轮中最多的猜测次数。",
+            "default": 20
+        },
+        "target_wins": {
+            "type": "int",
+            "name": "目标胜场",
+            "description": "需要赢得多少轮才能获胜。",
+            "default": 3
+        },
+        "range_decrease": {
+            "type": "group",
+            "name": "范围衰减",
+            "description": "每次轮后，范围减少的设置。",
+            "values": {
+                "enabled": {
+                    "type": "bool",
+                    "name": "是否启用",
+                    "description": "是否启用范围衰减。",
+                    "default": true
+                },
+                "value": {
+                    "type": "int",
+                    "name": "减少值",
+                    "description": "范围减少的值。",
+                    "default": 10
+                }
+            }
         }
     },
     
