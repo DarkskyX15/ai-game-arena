@@ -123,7 +123,7 @@
         <div class="refresh-button">
           <el-button @click="handleRefresh" :loading="refreshing" block>
             <el-icon><Refresh /></el-icon>
-            刷新数据
+            刷新
           </el-button>
         </div>
       </div>
