@@ -140,7 +140,7 @@ async def create_game(
     game_id = generate_game_id()
     
     # 创建游戏（max_players 已合并到 config 中）
-    game_session = await game_manager.create_game(
+    game_session, error = await game_manager.create_game(
         game_id=game_id,
         game_type=game_data.game_type,
         config=game_data.config,
@@ -148,19 +148,14 @@ async def create_game(
         session_name=game_data.session_name
     )
 
-    # 获取游戏信息
-    updated_game = game_manager.get_game(game_id)
-    if updated_game is None:
+    # 处理创建失败的情况
+    if error:
         raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail={
-                "code": "INTERNAL_ERROR",
-                "message": "创建游戏失败",
-                "details": None
-            }
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=error
         )
     
-    return await convert_game_response(updated_game)
+    return await convert_game_response(game_session)
 
 
 @router.get("/{game_id}", response_model=GameResponse)

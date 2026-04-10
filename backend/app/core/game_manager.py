@@ -570,7 +570,7 @@ class GameManager:
         config: Dict[str, Any],
         host_user_id: str,
         session_name: Optional[str] = None
-    ) -> GameSession:
+    ) -> Tuple[Optional[GameSession], Optional[Dict[str, Any]]]:
         """
         创建新游戏实例
         
@@ -582,13 +582,16 @@ class GameManager:
             session_name: 会话名称（可选，默认为"房主名's 游戏类型"）
             
         Returns:
-            GameSession: 游戏会话对象
-            
-        Raises:
-            ValueError: 如果游戏类型未注册
+            Tuple[Optional[GameSession], Optional[Dict[str, Any]]]: 
+                - 成功时: (GameSession, None)
+                - 失败时: (None, error_dict) 其中 error_dict 包含 "code", "message" 和可选的 "details"
         """
         if game_type not in self._game_factories:
-            raise ValueError(f"Unknown game type: {game_type}")
+            return None, {
+                "code": "INVALID_GAME_TYPE",
+                "message": f"未知的游戏类型: {game_type}",
+                "details": None
+            }
         
         # 查询房主用户名
         host_username = "Unknown"
@@ -606,7 +609,23 @@ class GameManager:
         game = self._game_factories[game_type](game_id)
         
         # 调用 setup 方法应用配置
-        game.setup(config)
+        try:
+            setup_result = game.setup(config)
+            # 如果 setup 返回字典，表示配置失败
+            if setup_result is not None:
+                logger.error(f"Game setup failed for {game_id}: {setup_result}")
+                return None, {
+                    "code": "SETUP_ERROR",
+                    "message": "游戏配置初始化失败",
+                    "details": setup_result
+                }
+        except Exception as e:
+            logger.error(f"Error setting up game {game_id}: {e}")
+            return None, {
+                "code": "SETUP_ERROR",
+                "message": "游戏配置初始化失败",
+                "details": {"exception": str(e)}
+            }
         
         # 创建状态同步（从配置获取校验间隔，默认100次）
         validation_interval = config.get("validation_interval", 100)
@@ -633,7 +652,17 @@ class GameManager:
         self.games[game_id] = session
         
         # 启动会话
-        await session.start()
+        try:
+            await session.start()
+        except Exception as e:
+            logger.error(f"Error starting game session {game_id}: {e}")
+            # 清理已创建的游戏
+            del self.games[game_id]
+            return None, {
+                "code": "SESSION_START_ERROR",
+                "message": f"游戏会话启动失败: {str(e)}",
+                "details": {"exception": str(e)}
+            }
         
         # 发布游戏创建事件
         await self.message_bus.publish(Event(
@@ -647,7 +676,7 @@ class GameManager:
         ))
         
         logger.info(f"Game created: {game_id} (type: {game_type}, host: {host_username})")
-        return session
+        return session, None
     
     async def destroy_game(self, game_id: str, reason: str = "unknown") -> bool:
         """
