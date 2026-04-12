@@ -109,7 +109,7 @@ class RendererBase(ABC):
         """
         预处理用户程序发送的事件
 
-        决定是否调用 _send_game_event 发送到服务器
+        决定是否调用 send_game_event 发送到服务器
 
         Args:
             event_type: 事件类型
@@ -121,10 +121,10 @@ class RendererBase(ABC):
                 if event_type == "action_submit":
                     # 验证 action 合法性
                     if self._validate_action(data):
-                        await self._send_game_event("action_submit", data)
+                        await self.send_game_event("action_submit", data)
                     else:
                         # 通知用户程序 action 无效
-                        await self._emit_client_event("action_invalid", {"reason": "..."})
+                        await self.emit_client_event("action_invalid", {"reason": "..."})
             ```
         """
         pass
