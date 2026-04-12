@@ -1,7 +1,8 @@
 # 服务器接口设计指南
 
 > **阶段**: 3.1 接口设计  
-> **目标**: 设计游戏服务器端的接口实现，基于 GameInterface
+> **目标**: 设计游戏服务器端的接口实现，基于 GameInterface  
+> **产出文件**: `game-modules/{your_game}/docs/server.md`
 
 ---
 
@@ -11,407 +12,299 @@
 
 ---
 
-## GameInterface 接口详解
+## GameInterface 接口概览
 
-### 接口源码
+`GameInterface` 是 AIGA 平台定义的游戏服务器抽象基类，所有游戏模块必须继承并实现此类。
 
-[game_interface.py](../../python-package/aiga-bricks/aiga_bricks/game_interface.py)
+### 接口方法总览
 
-```python
-class GameInterface(ABC):
-    """游戏接口基类 - 所有游戏模块必须实现此接口"""
-    
-    def __init__(self, game_id: str) -> None:
-        self.game_id = game_id
-        self.on_state_changed: Optional[StateChangedCallback] = None
-        self.send_game_event: Optional[SendGameEventMethod] = None
-        self.on_remove_player: Optional[Callable[[str], Awaitable[None]]] = None
+| 方法 | 作用 | 调用时机 |
+|------|------|----------|
+| `setup(config)` | 设置游戏配置 | 游戏创建时，由 `GameManager.create_game()` 调用 |
+| `initialize()` | 初始化游戏逻辑 | 游戏创建时（紧随 `setup` 后），由 `GameSession.start()` 调用 |
+| `get_state()` | 获取当前游戏状态 | 状态同步时，由平台调用（`notify_state_changed()` 触发后自动调用） |
+| `on_game_event(player_id, event_type, data)` | 处理游戏事件 (RPC) | 玩家发送事件时，由平台转发调用 |
+| `on_system_event(event_type, data)` | 处理系统控制事件 (来自管理API) | 平台发送系统命令时调用（如开始游戏、强制结束等） |
+| `is_game_over()` | 检查游戏是否结束 | 平台定期检查游戏状态 |
+| `is_full()` | 检查游戏是否满员 | 玩家尝试加入游戏时调用 |
+
+### 回调方法（由平台注入）
+
+| 方法 | 作用 | 使用时机 |
+|------|------|----------|
+| `notify_state_changed(is_full)` | 通知平台状态已变更，触发状态同步 | 游戏状态变更后调用 |
+| `emit_game_event(player_id, event_type, data)` | 向指定玩家发送游戏事件 | 需要通知玩家时调用 |
+
+### 调用流程示例
+
+```
+游戏创建流程:
+GameManager.create_game() → setup(config) → GameSession.start() → initialize()
+                                                                    ↓
+                                                            游戏等待玩家加入
+
+游戏开始流程:
+等待 start_game 系统事件 → on_system_event("start_game") → 游戏正式开始
+
+游戏进行流程:
+玩家发送事件 → on_game_event() → 更新状态 → notify_state_changed()
+                                    ↓
+                            平台调用 get_state() 获取新状态
+                                    ↓
+                            emit_game_event() 通知玩家事件
+
+游戏结束流程（三种方式）:
+
+1. 自动清理（定期）:
+   is_game_over() 返回 True → 平台定期清理（60秒间隔）→ 自动销毁游戏会话
+
+2. 强制结束（管理API）:
+   管理员调用 force-end API → 发送 force_end 系统事件 → 游戏执行结束逻辑
+
+3. 强制停止（会话关闭）:
+   会话停止 → 发送 force_stop 系统事件 → 游戏执行清理逻辑
 ```
 
 ---
 
-## 必须实现的方法
+## 服务器接口文档内容要点
 
-### 1. setup(config)
+### 1. 类结构与模块设计
 
-**源码**: [game_interface.py#L60-L72](../../python-package/aiga-bricks/aiga_bricks/game_interface.py#L60-L72)
+**需要明确的内容**:
+- 主类的名称和继承关系？
+- 需要哪些内部模块/类来支持？
+- 类的属性如何组织？
 
-```python
-@abstractmethod
-def setup(self, config: Dict[str, Any]) -> None:
-    """
-    设置游戏配置
-    
-    由 GameManager.create_game 调用，用于将配置应用于游戏。
-    子类在此方法中初始化游戏特定的配置。
-    
-    Args:
-        config: 游戏配置字典（来自 game.json 和用户设置）
-    """
-    pass
-```
+**必须满足的要求**:
+- **主类必须继承 `GameInterface`**，这是与 AIGA 平台集成的必要条件
+- 类名建议以游戏名称命名，如 `GuessNumberGame`、`TicTacToeGame`
+
+**内部模块建议**:
+- `state.py` - 状态管理（可选，简单游戏可直接在类中管理）
+- `actions.py` - 动作处理逻辑
+- `types.py` - 类型定义（枚举、数据类）
+
+**注意点**:
+- 保持类的职责单一
+- 复杂逻辑拆分到内部方法或模块
+- 类型定义应该清晰明确
+
+---
+
+### 2. setup() 方法设计
+
+**需要明确的内容**:
+- 需要哪些配置项？
+- 配置项的默认值是什么？
+- 如何验证配置的合法性？
+
+**关于配置字典**:
+> `setup()` 接收的配置字典是符合 `game.json` 定义格式的**直接数据字典**，不包含 `game.json` 中的格式描述信息（如 `type`、`description` 等）。
+>
+> 例如，如果 `game.json` 中定义了 `max_players` 配置，接收到的字典将是 `{"max_players": 4}`，而不是包含格式描述的完整配置对象。
 
 **设计要点**:
-- 解析配置字典
-- 初始化游戏参数
-- 验证配置合法性
+- 解析配置字典，提取游戏参数
+- 初始化游戏特定的配置对象
+- 验证配置合法性（如范围检查）
+
+**推荐实践**:
+- **提取单独的配置类**来管理配置项和验证逻辑
+- 配置类负责：
+  - 定义配置项的默认值
+  - 实现配置验证逻辑（类型检查、范围检查等）
+  - 提供配置项的访问方法
 
 **示例**:
 ```python
-def setup(self, config: Dict[str, Any]) -> None:
-    self.config = GameConfig(
-        min_number=config.get("min_number", 1),
-        max_number=config.get("max_number", 100),
-        max_guesses=config.get("max_guesses", 20)
-    )
+class GameConfig:
+    """游戏配置类"""
+    def __init__(self, config: Dict[str, Any]):
+        self.max_players = config.get("max_players", 4)
+        self.max_rounds = config.get("max_rounds", 10)
+        self.validate()
+    
+    def validate(self):
+        """验证配置合法性"""
+        if self.max_players < 2 or self.max_players > 8:
+            raise ValueError("max_players must be between 2 and 8")
+
+class MyGame(GameInterface):
+    def setup(self, config: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        try:
+            self.config = GameConfig(config)  # 使用配置类
+            return None  # 返回 None 表示成功
+        except ValueError as e:
+            # 返回字典表示失败，错误信息会被填充到外部的 details 字段
+            return {"field": "max_players", "error": str(e)}
 ```
+
+**注意点**:
+- 配置项应该与 `game.json` 中的配置定义对应
+- 提供合理的默认值
+- **返回值**: 
+  - 返回 `None` 表示配置成功
+  - 返回 `Dict[str, Any]` 表示配置失败，返回的错误信息字典会被填充到外部的 `details` 字段中
+- **不要主动抛出异常**来表示 setup 失败，应通过返回错误字典来报告错误
 
 ---
 
-### 2. get_state()
+### 3. get_state() 方法设计
 
-**源码**: [game_interface.py#L74-L82](../../python-package/aiga-bricks/aiga_bricks/game_interface.py#L74-L82)
-
-```python
-@abstractmethod
-def get_state(self) -> Dict[str, Any]:
-    """
-    获取当前游戏状态
-    
-    Returns:
-        Dict[str, Any]: 完整的游戏状态字典
-    """
-    pass
-```
+**需要明确的内容**:
+- 返回的状态包含哪些字段？
+- **返回的状态结构必须与产出的 `game_state.md` 文档中的描述完全一致**
 
 **设计要点**:
-- 返回完整的游戏状态（包含敏感信息）
-- 状态结构应与 game_state.md 设计一致
-- 确保状态可序列化为 JSON
+- 返回游戏状态，该状态将作为**客户端状态**提供给所有客户端
+- 根据 `game_state.md` 中的简化原则，**客户端状态可以与完整状态一致，不做过滤**
+- 确保返回字典中的所有值都可以被 JSON 序列化
 
-**示例**:
-```python
-def get_state(self) -> Dict[str, Any]:
-    return {
-        "game_id": self.game_id,
-        "status": self.status.value,
-        "players": [p.to_dict() for p in self.players],
-        "config": self.config.to_dict(),
-        "round_state": self.round_state.to_dict() if self.round_state else None
-    }
-```
+**关于状态过滤**:
+> 参考 `game_state.md` 中的说明：为了实现简单，客户端状态可以完全与完整状态一致，不做过滤。服务器可以直接返回完整状态作为客户端状态。
+
+**注意点**:
+- 状态结构必须与 `game_state.md` 设计一致
+- 返回字典中的所有值必须可以被 JSON 序列化（如复杂对象需转换为字典，枚举需转换为字符串或数值）
 
 ---
 
-### 3. on_game_event(player_id, event_type, data)
+### 4. on_game_event() 方法设计（核心）
 
-**源码**: [game_interface.py#L84-L95](../../python-package/aiga-bricks/aiga_bricks/game_interface.py#L84-L95)
+> **重要性**: ⭐⭐⭐ 这是游戏服务器的核心处理逻辑。
 
-```python
-@abstractmethod
-async def on_game_event(self, player_id: str, event_type: str, data: Dict[str, Any]) -> None:
-    """
-    处理游戏事件 (RPC)
-    
-    处理来自玩家的游戏事件，如行动提交、物品使用等。
-    
-    Args:
-        player_id: 发送事件的玩家ID
-        event_type: 事件类型
-        data: 事件数据
-    """
-    pass
-```
+**需要明确的内容**:
+- 支持哪些游戏事件？
+- 每个事件的处理逻辑是什么？
+- 如何处理事件分发？
 
 **设计要点**:
-- 使用事件分发模式处理不同类型的事件
-- 验证事件合法性（是否是该玩家的回合等）
+- 使用事件分发模式（字典映射或 if-elif）处理不同类型的事件
+- 验证事件合法性（是否是该玩家的回合、动作是否有效等）
 - 更新游戏状态
-- 触发状态同步
-- 发送游戏事件通知
+- 触发状态同步（调用 `notify_state_changed()`）
+- 发送游戏事件通知（调用 `emit_game_event()`）
 
-**示例**:
-```python
-async def on_game_event(self, player_id: str, event_type: str, data: Dict[str, Any]) -> None:
-    if event_type == "guess":
-        await self._handle_guess(player_id, data)
-    else:
-        logger.warning(f"Unknown event type: {event_type}")
+**事件处理表（核心产出）**:
 
-async def _handle_guess(self, player_id: str, data: Dict[str, Any]) -> None:
-    number = data.get("number")
-    # 验证...
-    # 处理...
-    # 发送事件...
-    await self.emit_game_event("*", "guess_result", {...})
-    # 触发状态同步
-    await self.notify_state_changed()
-```
+必须提供清晰的事件处理表，包含以下字段：
+
+| 事件类型 | 处理方法 | 处理逻辑概述 |
+|----------|----------|--------------|
+| {event_type} | {方法名} | {简要说明处理步骤} |
+
+**注意点**:
+- 事件类型必须与 `game_events.md` 中定义的一致
+- 处理逻辑必须与 `game_logic.md` 中的动作提取对应
+- 必须验证事件合法性，防止非法操作
+- 状态变更后必须调用 `notify_state_changed()` 触发同步
+- 需要通知玩家的事件必须调用 `emit_game_event()`
+- **事件处理顺序**：在事件处理函数的末尾，推荐先触发状态同步（`notify_state_changed()`），再发送游戏事件（`emit_game_event()`），使客户端收到事件时状态大概率已更新
+- **消息总线**：可以考虑在游戏内部实现一个简单的消息总线来简化事件分发，将事件路由到对应的处理函数
 
 ---
 
-### 4. on_system_event(event_type, data)
+### 5. on_system_event() 方法设计
 
-**源码**: [game_interface.py#L97-L114](../../python-package/aiga-bricks/aiga_bricks/game_interface.py#L97-L114)
-
-```python
-@abstractmethod
-async def on_system_event(self, event_type: str, data: Dict[str, Any]) -> Dict[str, Any]:
-    """
-    处理系统控制事件
-    
-    Args:
-        event_type: 系统事件类型
-        data: 事件数据
-        
-    Returns:
-        Dict[str, Any]: 处理结果，格式：
-        {
-            "success": bool,
-            "message": str,
-        }
-    """
-    pass
-```
+**需要明确的内容**:
+- 需要处理哪些系统事件？
+- 每个系统事件的处理逻辑是什么？
+- 返回值如何构造？
 
 **标准系统事件**:
 
-| 事件 | 说明 | 返回值 |
-|------|------|--------|
-| `start_game` | 开始游戏 | `{"success": bool, "message": str}` |
-| `force_end` | 强制结束 | `{"success": bool, "message": str}` |
-| `add_player` | 添加玩家 | `{"success": bool, "message": str}` |
-| `kick_player` | 踢出玩家 | `{"success": bool, "message": str}` |
-| `player_disconnect` | 玩家断线 | `{"success": bool, "message": str}` |
-| `force_stop` | 强制停止 | `{"success": bool, "message": str}` |
-
-**示例**:
-```python
-async def on_system_event(self, event_type: str, data: Dict[str, Any]) -> Dict[str, Any]:
-    handlers = {
-        "start_game": self._handle_start_game,
-        "force_end": self._handle_force_end,
-        "add_player": self._handle_add_player,
-    }
-    
-    handler = handlers.get(event_type)
-    if handler:
-        return await handler(data)
-    
-    return {"success": False, "message": f"Unknown system event: {event_type}"}
-```
-
----
-
-### 5. initialize()
-
-**源码**: [game_interface.py#L116-L127](../../python-package/aiga-bricks/aiga_bricks/game_interface.py#L116-L127)
-
-```python
-@abstractmethod
-async def initialize(self) -> bool:
-    """
-    初始化游戏
-    
-    在 GameSession.start() 时调用，用于初始化游戏逻辑。
-    实际的"开始游戏"操作通过向游戏发送 start_game 类型的 system_event 触发。
-    
-    Returns:
-        bool: 是否成功初始化
-    """
-    pass
-```
+| 事件 | 说明 | 典型处理 |
+|------|------|----------|
+| `start_game` | 开始游戏 | 验证条件，开始游戏流程 |
+| `force_end` | 强制结束 | 游戏根据实际需要决定响应逻辑（如立即结束并结算、或进入收尾阶段等） |
+| `add_player` | 添加玩家 | 添加玩家到游戏 |
+| `kick_player` | 踢出玩家 | 移除指定玩家 |
+| `player_disconnect` | 玩家断线 | 标记玩家离线，检查是否继续 |
+| `force_stop` | 强制停止 | 立即停止游戏 |
 
 **设计要点**:
-- 初始化游戏内部状态
-- 不直接开始游戏（等待 start_game 系统事件）
+- 使用事件分发模式处理不同类型的系统事件
+- 返回统一的格式：`{"success": bool, "message": str}`
+- 系统事件可能改变游戏的生命周期状态
+
+**注意点**:
+- 系统事件由平台触发，必须实现对应的处理逻辑
+- 处理失败时返回 `success: false` 和错误信息
+- `start_game` 是实际开始游戏的触发点
+
+---
+
+### 6. initialize() 方法设计
+
+**需要明确的内容**:
+- 需要初始化哪些内部状态？
+- 初始状态的默认值是什么？
+- 是否需要初始化其他内部模块（如消息总线、AI 代理等）？
+
+**设计要点**:
+- **整个服务器逻辑模块的初始化**：除了游戏状态，还可以初始化其他内部模块
+- 初始化游戏内部状态（玩家列表、游戏状态等）
+- 不直接开始游戏（等待 `start_game` 系统事件）
 - 返回初始化是否成功
 
-**示例**:
-```python
-async def initialize(self) -> bool:
-    self.status = GameStatus.WAITING
-    self.players = []
-    self.round_state = None
-    return True
-```
+**注意点**:
+- 与 `setup()` 的区别：`setup()` 接收配置，`initialize()` 初始化状态
+- 初始化失败应该返回 `False`
+- 初始状态应该与 `game_state.md` 中的初始状态定义一致
+- 可以在此初始化游戏内部的消息总线、AI 代理、定时器等组件
 
 ---
 
-### 6. is_game_over()
+### 7. is_game_over() 和 is_full() 方法设计
 
-**源码**: [game_interface.py#L129-L136](../../python-package/aiga-bricks/aiga_bricks/game_interface.py#L129-L136)
+**需要明确的内容**:
+- 游戏结束的条件是什么？
+- 游戏满员的标准是什么？
 
-```python
-@abstractmethod
-def is_game_over(self) -> bool:
-    """
-    检查游戏是否结束
-    
-    Returns:
-        bool: 游戏是否已结束
-    """
-    pass
-```
+**设计要点**:
+- `is_game_over()`: 根据游戏状态判断是否结束
+- `is_full()`: 根据玩家数量判断是否满员
 
-**示例**:
-```python
-def is_game_over(self) -> bool:
-    return self.status == GameStatus.FINISHED
-```
+**注意点**:
+- 判断逻辑应该简单明确
+- `is_game_over()` 会被平台定期调用检查游戏状态
+- **`is_game_over()` 返回 `True` 后，游戏会话会被认为不再活跃，会在特定时刻被直接清除**。确保在游戏会话不再被使用时（如游戏真正结束且不需要再访问游戏数据时）才返回 `True`
+- `is_full()` 用于控制玩家加入，当返回 `True` 时新玩家将无法加入游戏
 
 ---
 
-### 7. is_full()
+### 8. 回调辅助方法使用
 
-**源码**: [game_interface.py#L138-L146](../../python-package/aiga-bricks/aiga_bricks/game_interface.py#L138-L146)
+**可用的回调方法**:
 
-```python
-@abstractmethod
-def is_full(self) -> bool:
-    """
-    检查游戏是否已经满员
-    
-    Returns:
-        bool: 如果玩家数达到最大值返回 True
-    """
-    pass
-```
+| 方法 | 作用 | 使用场景 |
+|------|------|----------|
+| `notify_state_changed(is_full)` | 触发状态同步 | 状态变更后调用，`is_full` 参数表示是否发送全量状态（`True`=全量，`False`=增量） |
+| `emit_game_event(player_id, event_type, data)` | 发送游戏事件 | 需要通知玩家时调用，`player_id` 为 `"*"` 时表示广播 |
 
-**示例**:
-```python
-def is_full(self) -> bool:
-    return len(self.players) >= 2
-```
+**注意点**:
+- 状态变更后**必须**调用 `notify_state_changed()` 触发同步
+- 回调方法由平台注入，直接调用即可
 
 ---
 
-## 回调辅助方法
+## 文档撰写建议
 
-### notify_state_changed(is_full)
+### 结构化定义
+- 先设计类结构和属性
+- 然后逐个设计方法的实现逻辑
+- 使用表格展示事件处理映射关系
 
-**源码**: [game_interface.py#L148-L159](../../python-package/aiga-bricks/aiga_bricks/game_interface.py#L148-L159)
+### 与前后文档衔接
+- `get_state()` 返回的状态结构**必须**与 `game_state.md` 中定义的完整状态一致
+- `on_game_event()` 处理的事件类型**必须**与 `game_events.md` 中的事件定义一致
+- 事件处理逻辑**必须**与 `game_logic.md` 中的动作提取对应
 
-```python
-async def notify_state_changed(self, is_full: bool = False) -> None:
-    """
-    通知状态变化，触发状态同步
-    
-    游戏逻辑在状态变化后调用此方法。
-    
-    Args:
-        is_full: 是否发送全量状态（True=全量，False=增量）
-    """
-    if self.on_state_changed:
-        await self.on_state_changed(is_full)
-```
-
-**使用场景**:
-- 玩家行动后触发状态同步
-- 回合切换时触发状态同步
-- 游戏结束时触发全量同步
-
----
-
-### emit_game_event(player_id, event_type, data)
-
-**源码**: [game_interface.py#L161-L172](../../python-package/aiga-bricks/aiga_bricks/game_interface.py#L161-L172)
-
-```python
-async def emit_game_event(self, player_id: str, event_type: str, data: Dict[str, Any]) -> None:
-    """
-    发送游戏事件到指定玩家
-    
-    Args:
-        player_id: 目标玩家ID ("*" 表示广播)
-        event_type: 事件类型
-        data: 事件数据
-    """
-    if self.send_game_event:
-        await self.send_game_event(player_id, event_type, data)
-```
-
-**使用场景**:
-- 广播游戏事件给所有玩家
-- 发送特定事件给特定玩家
-
----
-
-## 文档结构模板
-
-```markdown
-# {游戏名称} 服务器接口设计
-
-## 1. 类结构设计
-
-### 1.1 主类定义
-```python
-class {GameName}Game(GameInterface):
-    def __init__(self, game_id: str):
-        super().__init__(game_id)
-        # 初始化属性
-```
-
-### 1.2 依赖模块
-- state.py - 状态管理
-- actions.py - 动作处理
-- types.py - 类型定义
-
-## 2. 方法实现设计
-
-### 2.1 setup(config)
-**职责**: {说明}
-**实现逻辑**:
-1. {步骤1}
-2. {步骤2}
-
-### 2.2 get_state()
-**职责**: {说明}
-**返回结构**: {结构}
-
-### 2.3 on_game_event(player_id, event_type, data)
-**职责**: {说明}
-**事件处理表**:
-
-| 事件类型 | 处理方法 | 说明 |
-|----------|----------|------|
-| {event} | {handler} | {说明} |
-
-### 2.4 on_system_event(event_type, data)
-**职责**: {说明}
-**系统事件处理表**:
-
-| 事件类型 | 处理方法 | 说明 |
-|----------|----------|------|
-| {event} | {handler} | {说明} |
-
-### 2.5 initialize()
-**职责**: {说明}
-**初始化内容**:
-- {内容1}
-- {内容2}
-
-### 2.6 is_game_over()
-**判断逻辑**: {逻辑}
-
-### 2.7 is_full()
-**判断逻辑**: {逻辑}
-
-## 3. 内部方法设计
-
-### 3.1 {内部方法}
-**职责**: {说明}
-**参数**: {参数}
-**返回值**: {返回值}
-```
-
----
-
-## 参考实现
-
-### 猜数字游戏实现
-
-完整源码: [guess_number/game.py](../../game-modules/guess_number/game.py)
+### 实用性优先
+- 设计应该便于代码实现
+- 复杂逻辑应该拆分为内部方法
+- 考虑异常情况和边界条件
 
 ---
 

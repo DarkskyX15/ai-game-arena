@@ -13,16 +13,45 @@
 ### 1.2 配置文件位置
 
 ```
-game-modules/{game_module_name}/
-├── game.json              # 游戏配置文件
-├── files/                 # 前端渲染文件
-│   ├── __init__.py
-│   └── renderer.py
-├── __init__.py            # 后端模块初始化
-├── game.py                # 游戏主类
-├── state.py               # 状态管理
-├── actions.py             # 动作处理
-└── types.py               # 类型定义
+game-modules/{game_name}/
+├── __init__.py              # 模块初始化
+├── **game.json**                # 游戏配置文件
+├── game.py                  # 游戏主类（实现 GameInterface）
+├── state.py                 # 状态管理
+├── types.py                 # 类型定义
+├── ...                      # 更多服务器端文件
+|
+├── renderer/                # Renderer Python 包
+│   ├── __init__.py          # Renderer 包初始化
+│   ├── renderer.py          # Renderer 实现
+│   └── ...                  # 更多 Renderer 文件
+|
+├── {game_name}-visualizer/  # Visualizer 前端项目（Vue 3）
+│   ├── package.json         # 项目配置
+│   ├── vite.config.ts       # Vite 配置
+│   ├── tsconfig.json        # TypeScript 配置
+│   ├── index.html           # 入口 HTML
+│   └── src/                 # 源码目录
+│       ├── main.ts          # 入口文件
+│       ├── App.vue          # 根组件
+│       ├── visualizer.ts    # Visualizer 实现
+│       └── components/      # 组件目录
+│           └── ...
+|
+├── docs/                    # 游戏文档
+│   ├── build/               # 设计阶段产出的文档
+│   │   ├── game_rule.md     # 游戏规则
+│   │   ├── game_logic.md    # 游戏逻辑
+│   │   ├── game_state.md    # 状态设计
+│   │   ├── game_events.md   # 游戏事件
+│   │   ├── server.md        # 服务器接口
+│   │   ├── renderer.md      # Renderer 设计
+│   │   └── visualizer.md    # Visualizer 设计
+│   ├── game.md              # 游戏详细说明（面向用户）
+│   └── client.md            # AI 玩家开发指南（面向用户）
+|
+└── files/                   # 资源文件（图片、音频等）
+    └── ...
 ```
 
 ### 1.3 配置文件的用途
@@ -111,12 +140,13 @@ game-modules/{game_module_name}/
 
     "files": {
         "client": [
-            { "path": "files/renderer.py", "type": "renderer" },
-            { "path": "files/__init__.py", "type": "renderer" }
+            { "path": "renderer/__init__.py", "prefix": "renderer/", "type": "renderer" },
+            { "path": "renderer/renderer.py", "prefix": "renderer/", "type": "renderer" },
+            { "path": "guess-number-visualizer/dist/visualizer.js", "prefix": "guess-number-visualizer/dist/", "type": "visualizer_index" },
+            { "path": "guess-number-visualizer/dist/assets/style.css", "prefix": "guess-number-visualizer/dist/assets/", "type": "visualizer_css" }
         ],
         "backend": [
             "__init__.py",
-            "actions.py",
             "game.py",
             "state.py",
             "types.py"
@@ -400,8 +430,10 @@ game-modules/{game_module_name}/
 {
     "files": {
         "client": [
-            { "path": "files/renderer.py", "type": "renderer" },
-            { "path": "files/__init__.py", "type": "renderer" }
+            { "path": "renderer/__init__.py", "prefix": "renderer/", "type": "renderer" },
+            { "path": "renderer/renderer.py", "prefix": "renderer/", "type": "renderer" },
+            { "path": "guess-number-visualizer/dist/visualizer.js", "prefix": "guess-number-visualizer/dist/", "type": "visualizer_index" },
+            { "path": "guess-number-visualizer/dist/assets/style.css", "prefix": "guess-number-visualizer/dist/assets/", "type": "visualizer_css" }
         ]
     }
 }
@@ -412,7 +444,69 @@ game-modules/{game_module_name}/
 | 字段 | 类型 | 必填 | 说明 |
 |------|------|------|------|
 | `path` | string | 是 | 文件相对路径（相对于游戏模块根目录） |
-| `type` | string | 是 | 文件类型，如 `renderer` |
+| `type` | string | 是 | 文件类型，如 `renderer`、`visualizer_index`、`visualizer_css` |
+| `prefix` | string | 否 | 路径前缀，用于从 `path` 中移除生成 `real_path` |
+
+**prefix 字段说明**：
+
+`prefix` 字段用于处理多级目录结构。当指定了 `prefix` 时，系统会从 `path` 中移除该前缀，生成 `real_path` 供客户端使用。
+
+**示例**：
+```json
+{ "path": "files/renderer/__init__.py", "prefix": "files/renderer/", "type": "renderer" }
+```
+- `path`: `files/renderer/__init__.py`
+- `prefix`: `files/renderer/`
+- 生成的 `real_path`: `__init__.py`
+
+这在 Renderer 或 Visualizer 文件位于子目录时特别有用，可以保持客户端加载路径的简洁。
+
+**文件类型说明**：
+
+| 类型 | 说明 | 下载逻辑 |
+|------|------|----------|
+| `renderer` | Renderer Python 文件 | Python 客户端下载所有 `type="renderer"` 的文件 |
+| `visualizer_index` | Visualizer JS 入口文件 | 前端下载所有 `type` 以 `"visualizer"` 开头的文件 |
+| `visualizer_css` | Visualizer CSS 文件 | 同上 |
+| `visualizer_*` | 其他 Visualizer 资源 | 同上 |
+
+**注意**：前端加载 Visualizer 时，会筛选 `type.startsWith('visualizer')` 的文件进行下载。
+
+**资源文件访问（getBlob 机制）**：
+
+Visualizer 可以通过 `context.getBlob(filename)` 获取其他文件的 Blob URL，用于加载图片、字体等资源。
+
+```typescript
+// 在 Visualizer 中获取资源文件的 Blob URL
+const imageUrl = await context.getBlob('assets/logo.png')
+// 使用 URL
+imgElement.src = imageUrl
+```
+
+**实现原理**：
+1. 所有客户端文件（包括资源文件）都应配置在 `client` 数组中
+2. 文件内容被缓存到 IndexedDB
+3. `getBlob()` 从缓存读取文件内容，创建 Blob URL
+4. 支持自动 MIME 类型推断（png、jpg、woff2 等）
+
+**示例配置（包含资源文件）**：
+```json
+{
+    "files": {
+        "client": [
+            { "path": "visualizer/dist/visualizer.js", "prefix": "visualizer/dist/", "type": "visualizer_index" },
+            { "path": "visualizer/dist/style.css", "prefix": "visualizer/dist/", "type": "visualizer_css" },
+            { "path": "visualizer/dist/assets/logo.png", "prefix": "visualizer/dist/", "type": "visualizer_asset" },
+            { "path": "visualizer/dist/assets/font.woff2", "prefix": "visualizer/dist/", "type": "visualizer_asset" }
+        ]
+    }
+}
+```
+
+**注意事项**：
+- 资源文件的 `type` 应以 `"visualizer"` 开头才能被前端下载
+- 通过 `getBlob` 访问时，使用 `real_path`（即移除 prefix 后的路径）
+- 例如：`path="visualizer/dist/assets/logo.png"`, `prefix="visualizer/dist/"`, 则访问时使用 `getBlob('assets/logo.png')`
 
 ### 5.2 Backend 文件
 
@@ -423,7 +517,6 @@ game-modules/{game_module_name}/
     "files": {
         "backend": [
             "__init__.py",
-            "actions.py",
             "game.py",
             "state.py",
             "types.py"
@@ -435,7 +528,7 @@ game-modules/{game_module_name}/
 **说明**：
 - 后端文件列表主要用于文档和工具检查
 - 实际加载时，Python 的导入系统会自动处理依赖
-- 必须包含 `__init__.py` 和 `game_factory` 函数
+- 必须包含 `__init__.py`，且在 `__init__.py` 中导出了 `game_factory` 函数。
 
 ---
 

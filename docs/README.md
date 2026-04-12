@@ -15,6 +15,7 @@ docs/
 ├── client/           # Python 客户端文档
 ├── bricks/           # aiga-bricks 包文档
 ├── frontend/         # 前端文档
+├── cookbook/         # 游戏模块开发 Cookbook
 ├── scripts/          # 脚本文档
 ├── shared/           # 共享文档
 ├── DOCUMENTATION_PLAN.md  # 文档编写计划
@@ -115,7 +116,45 @@ aiga-bricks 是 AIGA 游戏模块开发工具包，定义游戏模块与后端�
 
 ---
 
-### 📜 脚本文档 (scripts/)
+### � 游戏模块开发 Cookbook (cookbook/)
+
+提供创建 AIGA 游戏模块的完整标准操作流程 (SOP)，从游戏规则制定到最终代码实现。
+
+| 文档 | 说明 |
+|------|------|
+| [README.md](cookbook/README.md) | Cookbook 总览与开发流程 |
+
+#### 第一阶段：游戏设计 (cookbook/01-game-design/)
+
+| 文档 | 说明 |
+|------|------|
+| [game_rule.md](cookbook/01-game-design/game_rule.md) | 游戏规则制定指南 |
+| [game_logic.md](cookbook/01-game-design/game_logic.md) | 运行逻辑拆解指南 |
+
+#### 第二阶段：状态与事件设计 (cookbook/02-state-events/)
+
+| 文档 | 说明 |
+|------|------|
+| [game_state.md](cookbook/02-state-events/game_state.md) | 游戏状态设计指南 |
+| [game_events.md](cookbook/02-state-events/game_events.md) | 游戏事件设计指南 |
+
+#### 第三阶段：接口设计 (cookbook/03-interface-design/)
+
+| 文档 | 说明 |
+|------|------|
+| [server.md](cookbook/03-interface-design/server.md) | 服务器接口设计指南 |
+| [renderer.md](cookbook/03-interface-design/renderer.md) | Renderer 设计指南 |
+| [visualizer.md](cookbook/03-interface-design/visualizer.md) | Visualizer 设计指南 |
+
+#### 第四阶段：实现 (cookbook/04-implementation/)
+
+| 文档 | 说明 |
+|------|------|
+| [README.md](cookbook/04-implementation/README.md) | 游戏模块实现指南 |
+
+---
+
+### � 脚本文档 (scripts/)
 
 后端管理脚本的使用说明。
 
@@ -191,23 +230,29 @@ aiga-bricks 是 AIGA 游戏模块开发工具包，定义游戏模块与后端�
 
 ### 游戏开发者
 
-1. [bricks/README.md](bricks/README.md) - aiga-bricks 概览
-2. [bricks/systems/game-interface.md](bricks/systems/game-interface.md) - GameInterface 接口
-3. [shared/game-config.md](shared/game-config.md) - 游戏配置文件规范
-4. [backend/systems/game-loader.md](backend/systems/game-loader.md) - 游戏加载系统
+1. [cookbook/README.md](cookbook/README.md) - 游戏模块开发 Cookbook
+2. [cookbook/01-game-design/game_rule.md](cookbook/01-game-design/game_rule.md) - 游戏规则制定指南
+3. [cookbook/02-state-events/game_state.md](cookbook/02-state-events/game_state.md) - 游戏状态设计指南
+4. [cookbook/03-interface-design/server.md](cookbook/03-interface-design/server.md) - 服务器接口设计指南
+5. [bricks/README.md](bricks/README.md) - aiga-bricks 概览
+6. [bricks/systems/game-interface.md](bricks/systems/game-interface.md) - GameInterface 接口
+7. [shared/game-config.md](shared/game-config.md) - 游戏配置文件规范
+8. [backend/systems/game-loader.md](backend/systems/game-loader.md) - 游戏加载系统
 
 ### 客户端开发者
 
 1. [client/README.md](client/README.md) - Python 客户端概览
 2. [client/systems/client-core.md](client/systems/client-core.md) - 客户端核心
-3. [backend/systems/websocket-protocol.md](backend/systems/websocket-protocol.md) - WebSocket 协议
+3. [cookbook/03-interface-design/renderer.md](cookbook/03-interface-design/renderer.md) - Renderer 设计指南
+4. [backend/systems/websocket-protocol.md](backend/systems/websocket-protocol.md) - WebSocket 协议
 
 ### 前端开发者
 
 1. [frontend/README.md](frontend/README.md) - 前端概览
-2. [frontend/systems/routing.md](frontend/systems/routing.md) - 路由系统
-3. [frontend/systems/state-management.md](frontend/systems/state-management.md) - 状态管理
-4. [frontend/systems/api-communication.md](frontend/systems/api-communication.md) - API 通信
+2. [cookbook/03-interface-design/visualizer.md](cookbook/03-interface-design/visualizer.md) - Visualizer 设计指南
+3. [frontend/systems/routing.md](frontend/systems/routing.md) - 路由系统
+4. [frontend/systems/state-management.md](frontend/systems/state-management.md) - 状态管理
+5. [frontend/systems/api-communication.md](frontend/systems/api-communication.md) - API 通信
 
 ---
 
@@ -227,7 +272,8 @@ aiga-bricks 是 AIGA 游戏模块开发工具包，定义游戏模块与后端�
 - [client/README.md](client/README.md) - Python 客户端文档入口
 - [bricks/README.md](bricks/README.md) - aiga-bricks 文档入口
 - [frontend/README.md](frontend/README.md) - 前端文档入口
+- [cookbook/README.md](cookbook/README.md) - 游戏模块开发 Cookbook 入口
 
 ---
 
-**最后更新**: 2026-04-08
+**最后更新**: 2026-04-09

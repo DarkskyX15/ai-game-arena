@@ -1,9 +1,24 @@
 # AIGA 游戏模块开发 Cookbook
 
-> **版本**: v1.0  
-> **更新日期**: 2026-04-09
+> **版本**: v2.0  
+> **更新日期**: 2026-04-13
 
 本 Cookbook 提供创建 AIGA 游戏模块的完整标准操作流程 (SOP)，从游戏规则制定到最终代码实现，帮助开发者系统性地开发高质量的游戏模块。
+
+---
+
+## 重要概念区分
+
+本文档中的内容分为两类，请开发者注意区分：
+
+| 类型 | 说明 | 位置 | 示例 |
+|------|------|------|------|
+| **📚 指导文档** | 教开发者如何编写设计文档的指南 | `docs/cookbook/` | `game_rule.md` (本文件) |
+| **📝 产出文档** | 开发者在自己的游戏模块中创建的设计文档 | `game-modules/{game_name}/docs/build/` | `game_rule.md` (你的游戏规则) |
+
+**例如**：
+- 你正在阅读的 `docs/cookbook/01-game-design/game_rule.md` 是**指导文档**，告诉你如何编写游戏规则
+- 你需要在自己的游戏模块中创建 `game-modules/my_game/docs/build/game_rule.md`，这才是你的**产出文档**
 
 ---
 
@@ -26,13 +41,13 @@
 │  ┌─────────────────┐                                                     │
 │  │  第一阶段：游戏设计  │                                                  │
 │  ├─────────────────┤                                                     │
-│  │ 1.1 游戏规则制定   │ ──────► game_rule.md                               │
+│  │ 1.1 游戏规则制定   │ ──────► game_rule.md (产出文档)                     │
 │  │     · 游戏目标     │                                                   │
 │  │     · 参与人数     │                                                   │
 │  │     · 胜利条件     │                                                   │
 │  │     · 特殊规则     │                                                   │
 │  │                  │                                                   │
-│  │ 1.2 运行逻辑拆解   │ ──────► game_logic.md                              │
+│  │ 1.2 运行逻辑拆解   │ ──────► game_logic.md (产出文档)                    │
 │  │     · 游戏流程     │                                                   │
 │  │     · 状态机设计   │                                                   │
 │  │     · 动作提取     │                                                   │
@@ -42,11 +57,11 @@
 │  ┌─────────────────┐                                                     │
 │  │ 第二阶段：状态与事件 │                                                  │
 │  ├─────────────────┤                                                     │
-│  │ 2.1 游戏状态设计   │ ──────► game_state.md                              │
+│  │ 2.1 游戏状态设计   │ ──────► game_state.md (产出文档)                    │
 │  │     · 状态结构     │                                                   │
 │  │     · 过滤规则     │                                                   │
 │  │                  │                                                   │
-│  │ 2.2 游戏事件设计   │ ──────► game_events.md                             │
+│  │ 2.2 游戏事件设计   │ ──────► game_events.md (产出文档)                   │
 │  │     · 事件命名     │                                                   │
 │  │     · 事件结构     │                                                   │
 │  │     · 触发时机     │                                                   │
@@ -56,15 +71,15 @@
 │  ┌─────────────────┐                                                     │
 │  │ 第三阶段：接口设计   │                                                  │
 │  ├─────────────────┤                                                     │
-│  │ 3.1 服务器接口    │ ──────► server.md                                  │
+│  │ 3.1 服务器接口    │ ──────► server.md (产出文档)                        │
 │  │     · GameInterface│                                                   │
 │  │     · 系统事件处理 │                                                   │
 │  │                  │                                                   │
-│  │ 3.2 Renderer设计 │ ──────► renderer.md                                │
+│  │ 3.2 Renderer设计 │ ──────► renderer.md (产出文档)                      │
 │  │     · 状态过滤    │                                                   │
 │  │     · 自然语言渲染 │                                                   │
 │  │                  │                                                   │
-│  │ 3.3 Visualizer设计│ ──────► visualizer.md                              │
+│  │ 3.3 Visualizer设计│ ──────► visualizer.md (产出文档)                    │
 │  │     · UI结构     │                                                   │
 │  │     · 交互处理    │                                                   │
 │  └─────────────────┘                                                     │
@@ -88,28 +103,33 @@
 
 ### 1.1 游戏规则制定
 
-**目标**: 明确定义游戏的基本规则，形成 `game_rule.md` 文档。
+**目标**: 明确定义游戏的基本规则，形成 `game_rule.md` **产出文档**。
 
 **需要确定的内容**:
 - **游戏目标**: 玩家需要达成什么目标？
-- **参与人数**: 支持多少玩家？是否支持 AI 对战？
+- **参与人数**: 支持多少玩家？
 - **胜利条件**: 如何判断游戏结束和胜负？
 - **特殊规则**: 有无特殊机制（如回合限制、时间限制等）？
+- **其他内容**: 任何其他重要内容。
 
-**产出文档**: [01-game-design/game_rule.md](./01-game-design/game_rule.md)
+**📚 指导文档**: [01-game-design/game_rule.md](./01-game-design/game_rule.md) - 学习如何编写游戏规则文档
+
+**📝 产出文档**: `game-modules/{your_game}/docs/build/game_rule.md`
 
 ---
 
 ### 1.2 运行逻辑拆解
 
-**目标**: 将游戏流程拆解为可编程的逻辑步骤，形成 `game_logic.md` 文档。
+**目标**: 将游戏流程拆解为可编程的逻辑步骤，形成 `game_logic.md` **产出文档**。
 
 **需要完成的工作**:
-- **游戏流程图**: 绘制完整的游戏流程
+- **游戏流程表**: 整理完整的游戏流程
 - **状态机设计**: 定义游戏的所有状态和转换条件
 - **动作提取**: 识别所有引起状态变更的玩家动作
 
-**产出文档**: [01-game-design/game_logic.md](./01-game-design/game_logic.md)
+**📚 指导文档**: [01-game-design/game_logic.md](./01-game-design/game_logic.md) - 学习如何拆解游戏逻辑
+
+**📝 产出文档**: `game-modules/{your_game}/docs/build/game_logic.md`
 
 ---
 
@@ -124,11 +144,9 @@
 - **玩家特定视图**: 每个玩家应该看到什么信息（隐藏敏感信息）
 - **状态版本管理**: 如何管理状态版本以支持增量同步
 
-**产出文档**: [02-state-events/game_state.md](./02-state-events/game_state.md)
+**📚 指导文档**: [02-state-events/game_state.md](./02-state-events/game_state.md) - 学习如何设计游戏状态
 
-**参考源码**:
-- [GameInterface.get_state()](../../python-package/aiga-bricks/aiga_bricks/game_interface.py#L76-L82) - 状态获取接口
-- [猜数字游戏状态实现](../../game-modules/guess_number/state.py)
+**📝 产出文档**: `game-modules/{your_game}/docs/build/game_state.md`
 
 ---
 
@@ -141,11 +159,9 @@
 - **事件结构**: 定义每种事件的数据字段
 - **触发时机**: 明确每种事件在何时触发
 
-**产出文档**: [02-state-events/game_events.md](./02-state-events/game_events.md)
+**📚 指导文档**: [02-state-events/game_events.md](./02-state-events/game_events.md) - 学习如何设计游戏事件
 
-**参考源码**:
-- [GameInterface.on_game_event()](../../python-package/aiga-bricks/aiga_bricks/game_interface.py#L84-L95) - 游戏事件处理接口
-- [GameInterface.emit_game_event()](../../python-package/aiga-bricks/aiga_bricks/game_interface.py#L157-L168) - 事件发送方法
+**📝 产出文档**: `game-modules/{your_game}/docs/build/game_events.md`
 
 ---
 
@@ -164,11 +180,9 @@
 - `is_game_over()` - 游戏结束检查
 - `is_full()` - 满员检查
 
-**产出文档**: [03-interface-design/server.md](./03-interface-design/server.md)
+**📚 指导文档**: [03-interface-design/server.md](./03-interface-design/server.md) - 学习如何设计服务器接口
 
-**参考文档**:
-- [GameInterface 详细文档](../bricks/systems/game-interface.md)
-- [GameInterface 源码](../../python-package/aiga-bricks/aiga_bricks/game_interface.py)
+**📝 产出文档**: `game-modules/{your_game}/docs/build/server.md`
 
 ---
 
@@ -183,11 +197,9 @@
 - `on_game_event()` - 游戏事件处理
 - `handle_client_event()` - 客户端事件预处理
 
-**产出文档**: [03-interface-design/renderer.md](./03-interface-design/renderer.md)
+**📚 指导文档**: [03-interface-design/renderer.md](./03-interface-design/renderer.md) - 学习如何设计 Renderer
 
-**参考源码**:
-- [RendererBase 源码](../../python-package/aiga-client/src/aiga_client/renderer/base.py)
-- [猜数字 Renderer 示例](../../game-modules/guess_number/files/renderer.py)
+**📝 产出文档**: `game-modules/{your_game}/docs/build/renderer.md`
 
 ---
 
@@ -201,120 +213,69 @@
 - `onStateUpdate(isFull, state, version)` - 状态更新
 - `onGameEvent(eventType, data)` - 游戏事件处理
 
-**产出文档**: [03-interface-design/visualizer.md](./03-interface-design/visualizer.md)
+**📚 指导文档**: [03-interface-design/visualizer.md](./03-interface-design/visualizer.md) - 学习如何设计 Visualizer
 
-**参考源码**:
-- [Visualizer 类型定义](../../npm-package/aiga/types/src/visualizer.ts)
-- [猜数字 Visualizer 示例](../../game-modules/guess_number/files/visualizer.js)
+**📝 产出文档**: `game-modules/{your_game}/docs/build/visualizer.md`
 
 ---
 
 ## 4. 实现阶段
 
-### 4.1 服务器逻辑实现
+实现阶段按照以下顺序进行：
 
-**目标**: 实现游戏服务器端逻辑。
+| 顺序 | 阶段 | 主要任务 |
+|------|------|----------|
+| 1 | 服务端逻辑 | 实现 GameInterface，处理状态和事件 |
+| 2 | Renderer | 实现 RendererBase，处理状态过滤和事件转换 |
+| 3 | Visualizer | 实现 VisualizerInstance，提供可视化界面 |
+| 4 | game.json | 编写配置文件，确保文件映射正确 |
 
-**需要创建的文件**:
-- `__init__.py` - 模块初始化
-- `game.py` - 游戏主类，实现 `GameInterface`
-- `state.py` - 状态管理
-- `actions.py` - 动作处理
-- `types.py` - 类型定义
-
-**参考示例**: [猜数字游戏实现](../../game-modules/guess_number/)
-
----
-
-### 4.2 Renderer 实现
-
-**目标**: 实现 Python Renderer。
-
-**文件位置**: `files/renderer.py`
-
-**核心职责**:
-1. 状态过滤（移除敏感信息）
-2. 自然语言渲染
-3. 事件转换
-
----
-
-### 4.3 Visualizer 实现
-
-**目标**: 实现前端 Visualizer。
-
-**文件位置**: `files/visualizer.js`
-
-**核心职责**:
-1. UI 渲染
-2. 用户交互处理
-3. 游戏事件展示
-
----
-
-### 4.4 配置文件
-
-**目标**: 创建 `game.json` 配置文件。
-
-**文件位置**: `game.json`
-
-**参考文档**: [游戏配置规范](../shared/game-config.md)
-
----
+详细实现指南请参考 [04-implementation/README.md](./04-implementation/README.md)。
 
 ## 快速导航
 
-### 按开发阶段
+### 📚 指导文档（本文档）
 
-| 阶段 | 文档 | 产出 |
-|------|------|------|
-| 游戏设计 | [01-game-design/game_rule.md](./01-game-design/game_rule.md) | 游戏规则文档 |
-| 游戏设计 | [01-game-design/game_logic.md](./01-game-design/game_logic.md) | 游戏逻辑文档 |
-| 状态与事件 | [02-state-events/game_state.md](./02-state-events/game_state.md) | 状态设计文档 |
-| 状态与事件 | [02-state-events/game_events.md](./02-state-events/game_events.md) | 事件设计文档 |
-| 接口设计 | [03-interface-design/server.md](./03-interface-design/server.md) | 服务器接口设计 |
-| 接口设计 | [03-interface-design/renderer.md](./03-interface-design/renderer.md) | Renderer 设计 |
-| 接口设计 | [03-interface-design/visualizer.md](./03-interface-design/visualizer.md) | Visualizer 设计 |
-| 实现 | [04-implementation/README.md](./04-implementation/README.md) | 实现指南 |
+| 阶段 | 指导文档 | 用途 |
+|------|----------|------|
+| 游戏设计 | [01-game-design/game_rule.md](./01-game-design/game_rule.md) | 学习编写游戏规则 |
+| 游戏设计 | [01-game-design/game_logic.md](./01-game-design/game_logic.md) | 学习拆解游戏逻辑 |
+| 状态与事件 | [02-state-events/game_state.md](./02-state-events/game_state.md) | 学习设计游戏状态 |
+| 状态与事件 | [02-state-events/game_events.md](./02-state-events/game_events.md) | 学习设计游戏事件 |
+| 接口设计 | [03-interface-design/server.md](./03-interface-design/server.md) | 学习设计服务器接口 |
+| 接口设计 | [03-interface-design/renderer.md](./03-interface-design/renderer.md) | 学习设计 Renderer |
+| 接口设计 | [03-interface-design/visualizer.md](./03-interface-design/visualizer.md) | 学习设计 Visualizer |
+| 实现 | [04-implementation/README.md](./04-implementation/README.md) | 学习代码实现 |
 
-### 参考资源
+### 📝 产出文档（你的游戏模块）
 
-| 资源 | 链接 |
-|------|------|
-| GameInterface 接口 | [game_interface.py](../../python-package/aiga-bricks/aiga_bricks/game_interface.py) |
-| RendererBase 基类 | [base.py](../../python-package/aiga-client/src/aiga_client/renderer/base.py) |
-| Visualizer 类型 | [visualizer.ts](../../npm-package/aiga/types/src/visualizer.ts) |
-| 游戏配置规范 | [game-config.md](../shared/game-config.md) |
-| WebSocket 协议 | [websocket-protocol.md](../backend/systems/websocket-protocol.md) |
-| 猜数字完整示例 | [guess_number/](../../game-modules/guess_number/) |
+在你的游戏模块目录 `game-modules/{your_game}/docs/build/` 中创建以下文档：
+
+| 阶段 | 产出文档 | 用途 |
+|------|----------|------|
+| 游戏设计 | `game_rule.md` | 你的游戏规则 |
+| 游戏设计 | `game_logic.md` | 你的游戏逻辑 |
+| 状态与事件 | `game_state.md` | 你的状态设计 |
+| 状态与事件 | `game_events.md` | 你的事件设计 |
+| 接口设计 | `server.md` | 你的服务器接口设计 |
+| 接口设计 | `renderer.md` | 你的 Renderer 设计 |
+| 接口设计 | `visualizer.md` | 你的 Visualizer 设计 |
 
 ---
 
 ## 开发检查清单
 
-在开始编码前，确保已完成以下设计文档：
+在开始编码前，确保已在你的游戏模块中完成以下设计文档：
 
-- [ ] `game_rule.md` - 游戏规则已明确
-- [ ] `game_logic.md` - 运行逻辑已拆解
-- [ ] `game_state.md` - 状态结构已设计
-- [ ] `game_events.md` - 事件已定义
-- [ ] `server.md` - 服务器接口已规划
-- [ ] `renderer.md` - Renderer 已设计
-- [ ] `visualizer.md` - Visualizer 已设计
+- [ ] `docs/game_rule.md` - 游戏规则已明确
+- [ ] `docs/game_logic.md` - 运行逻辑已拆解
+- [ ] `docs/game_state.md` - 状态结构已设计
+- [ ] `docs/game_events.md` - 事件已定义
+- [ ] `docs/server.md` - 服务器接口已规划
+- [ ] `docs/renderer.md` - Renderer 已设计
+- [ ] `docs/visualizer.md` - Visualizer 已设计
 
----
-
-## 示例项目
-
-**猜数字 Pro Plus** (`guess_number`) 是一个完整的参考实现，展示了：
-
-- 完整的 GameInterface 实现
-- 多轮游戏机制
-- 状态管理和过滤
-- Renderer 自然语言渲染
-- Visualizer 交互式 UI
-
-建议新手开发者先阅读猜数字的实现代码，理解整体架构后再开发自己的游戏。
+完成以上所有设计文档后，参考 [04-实现阶段](./04-implementation/) 中的指示开始实际的代码实现。
 
 ---
 
