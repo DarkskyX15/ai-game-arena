@@ -60,7 +60,7 @@ class GameInterface(ABC):
         self.on_remove_player: Optional[Callable[[str], Awaitable[None]]] = None
     
     @abstractmethod
-    def setup(self, config: Dict[str, Any]) -> None:
+    def setup(self, config: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         """
         设置游戏配置
         
@@ -69,6 +69,11 @@ class GameInterface(ABC):
         
         Args:
             config: 游戏配置字典
+            
+        Returns:
+            Optional[Dict[str, Any]]: 
+                - 返回 None 表示配置成功
+                - 返回 Dict 表示配置失败，返回的错误信息字典会被填充到外部的 details 字段中
         """
         pass
     
