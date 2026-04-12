@@ -31,6 +31,7 @@ class {{gameName}}Visualizer implements VisualizerInstance {
   private context: VisualizerContext | null = null;
   private currentState: GameState | null = null;
   private app: App | null = null;
+  private blobUrls: string[] = []; // 跟踪创建的 Blob URL
 
   /**
    * 初始化 Visualizer
@@ -46,11 +47,42 @@ class {{gameName}}Visualizer implements VisualizerInstance {
       mode: context.mode,
       playerId: context.playerId,
       getState: context.getState,
-      sendGameEvent: context.sendGameEvent
+      sendGameEvent: context.sendGameEvent,
+      getBlob: context.getBlob
     });
 
     // 挂载到容器
     this.app.mount(container);
+
+    // 示例：加载资源
+    this.loadAssets();
+  }
+
+  /**
+   * 加载游戏资源示例
+   */
+  private async loadAssets(): Promise<void> {
+    if (!this.context) return;
+
+    try {
+      // 获取图片资源的 Blob URL
+      const imageUrl = await this.context.getBlob('assets/background.png');
+      if (imageUrl) {
+        this.blobUrls.push(imageUrl);
+        console.log('Loaded image:', imageUrl);
+      }
+
+      // 获取 JSON 配置
+      const configUrl = await this.context.getBlob('config/game.json');
+      if (configUrl) {
+        this.blobUrls.push(configUrl);
+        const response = await fetch(configUrl);
+        const config = await response.json();
+        console.log('Loaded config:', config);
+      }
+    } catch (error) {
+      console.error('Failed to load assets:', error);
+    }
   }
 
   /**
@@ -91,6 +123,10 @@ class {{gameName}}Visualizer implements VisualizerInstance {
    * 对应 Python: cleanup()
    */
   cleanup(): void {
+    // 释放 Blob URL
+    this.blobUrls.forEach(url => URL.revokeObjectURL(url));
+    this.blobUrls = [];
+
     if (this.app) {
       this.app.unmount();
       this.app = null;

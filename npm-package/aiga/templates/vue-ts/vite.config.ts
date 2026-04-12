@@ -10,14 +10,16 @@ export default defineConfig({
       entry: resolve(__dirname, 'src/visualizer.ts'),
       name: '{{gameName}}Visualizer',
       fileName: 'visualizer',
-      formats: ['iife']
+      formats: ['es']
     },
     rollupOptions: {
-      external: [],
+      external: ['vue'],
       output: {
-        globals: {}
+        globals: {
+          vue: 'Vue'
+        }
       }
-    },
-    cssCodeSplit: false
+    }
+    // cssCodeSplit 使用默认值 true，CSS 将输出到单独文件
   }
 });

@@ -34,6 +34,13 @@ export interface VisualizerContext {
    * @param data - 事件数据
    */
   sendGameEvent: (eventType: string, data: any) => Promise<void>;
+
+  /**
+   * 异步获取资源文件的 Blob URL
+   * @param filename - 文件名（使用 manifest 中的 real_path）
+   * @returns Promise<Blob URL>，如果文件不存在则返回 null
+   */
+  getBlob: (filename: string) => Promise<string | null>;
 }
 
 /**
