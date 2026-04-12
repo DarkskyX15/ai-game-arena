@@ -245,6 +245,49 @@ class VisualizerCache {
   }
 
   /**
+   * 获取文件内容的 Blob URL
+   * @param gameType - 游戏类型
+   * @param filePath - 文件路径（real_path）
+   * @returns Blob URL 或 null
+   */
+  async getBlobUrl(gameType: string, filePath: string): Promise<string | null> {
+    const entry = await this.get(gameType)
+    if (!entry) return null
+
+    const content = entry.files.get(filePath)
+    if (!content) return null
+
+    // 根据文件扩展名推断 MIME 类型
+    const mimeType = this.getMimeType(filePath)
+
+    // 创建 Blob 和 URL
+    const blob = new Blob([content], { type: mimeType })
+    return URL.createObjectURL(blob)
+  }
+
+  /**
+   * 根据文件路径获取 MIME 类型
+   */
+  private getMimeType(filePath: string): string {
+    const ext = filePath.split('.').pop()?.toLowerCase()
+    const mimeTypes: Record<string, string> = {
+      'js': 'application/javascript',
+      'css': 'text/css',
+      'json': 'application/json',
+      'png': 'image/png',
+      'jpg': 'image/jpeg',
+      'jpeg': 'image/jpeg',
+      'gif': 'image/gif',
+      'svg': 'image/svg+xml',
+      'woff': 'font/woff',
+      'woff2': 'font/woff2',
+      'ttf': 'font/ttf',
+      'otf': 'font/otf'
+    }
+    return mimeTypes[ext || ''] || 'application/octet-stream'
+  }
+
+  /**
    * 清理过期缓存（保留最近30天的）
    */
   async cleanupExpired(maxAgeDays: number = 30): Promise<void> {

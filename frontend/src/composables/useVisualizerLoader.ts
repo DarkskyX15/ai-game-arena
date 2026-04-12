@@ -380,6 +380,19 @@ export function useVisualizerLoader() {
     return loadVisualizer(gameType, container, context)
   }
 
+  /**
+   * 获取资源文件的 Blob URL
+   * @param filename - 文件名（manifest 中的 real_path）
+   * @returns Blob URL 或 null
+   */
+  async function getBlob(filename: string): Promise<string | null> {
+    if (!currentGameType.value) {
+      console.warn('[useVisualizerLoader] getBlob called but no game type set')
+      return null
+    }
+    return await visualizerCache.getBlobUrl(currentGameType.value, filename)
+  }
+
   return {
     // State
     status,
@@ -401,6 +414,7 @@ export function useVisualizerLoader() {
     loadVisualizer,
     updateState,
     cleanup,
-    reload
+    reload,
+    getBlob
   }
 }

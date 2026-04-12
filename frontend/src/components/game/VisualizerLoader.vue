@@ -167,7 +167,8 @@ async function load() {
       }),
       sendGameEvent: async (eventType: string, data: any) => {
         await gameClientCore.sendGameEvent(eventType, data)
-      }
+      },
+      getBlob: visualizerLoader.getBlob
     }
 
     // 3. 加载 Visualizer
@@ -241,7 +242,8 @@ async function handleReload() {
     }),
     sendGameEvent: async (eventType: string, data: any) => {
       await gameClientCore.sendGameEvent(eventType, data)
-    }
+    },
+    getBlob: visualizerLoader.getBlob
   }
 
   // 强制重新加载
