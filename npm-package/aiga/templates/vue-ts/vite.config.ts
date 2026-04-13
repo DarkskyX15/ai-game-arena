@@ -8,18 +8,19 @@ export default defineConfig({
   build: {
     lib: {
       entry: resolve(__dirname, 'src/visualizer.ts'),
-      name: '{{gameName}}Visualizer',
+      name: 'GuessNumberVisualizer',
       fileName: 'visualizer',
-      formats: ['es']
+      formats: ['iife']
     },
     rollupOptions: {
+      // 将 Vue 标记为外部依赖，前端会提供全局 Vue 对象
       external: ['vue'],
       output: {
         globals: {
           vue: 'Vue'
         }
       }
-    }
-    // cssCodeSplit 使用默认值 true，CSS 将输出到单独文件
+    },
+    cssCodeSplit: true
   }
 });
