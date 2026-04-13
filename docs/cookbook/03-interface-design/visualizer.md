@@ -92,7 +92,27 @@ export interface VisualizerInstance {
 
 **必须满足的要求**:
 - **必须实现 `VisualizerInstance` 接口**，这是与 AIGA 前端集成的必要条件
+- **必须暴露 `createVisualizer` 函数到 `window` 对象** - AIGA 前端通过 `window.createVisualizer()` 创建 Visualizer 实例
 - 类名建议以游戏名称命名，如 `GuessNumberVisualizer`
+
+**导出示例**:
+```typescript
+// visualizer.ts 入口文件
+class GuessNumberVisualizer implements VisualizerInstance {
+  // ... 实现接口方法
+}
+
+// 创建 Visualizer 实例的工厂函数
+function createVisualizer(): VisualizerInstance {
+  return new GuessNumberVisualizer();
+}
+
+// 暴露到全局 window 对象，供 AIGA 前端调用
+(window as any).createVisualizer = createVisualizer;
+
+export default GuessNumberVisualizer;
+export { createVisualizer };
+```
 
 **技术选型与类结构的关系**:
 

@@ -8,6 +8,8 @@
 
 ## 概述
 
+> **⚠️ 重要**: 游戏模块 **必须** 在 `__init__.py` 中暴露 `game_factory` 工厂函数，这是与 AIGA 后端集成的必要条件。
+
 服务器接口设计是将游戏逻辑转化为代码实现的关键步骤。通过实现 `GameInterface` 抽象基类，游戏模块可以与 AIGA 平台无缝集成。
 
 ---
@@ -78,7 +80,19 @@ GameManager.create_game() → setup(config) → GameSession.start() → initiali
 
 **必须满足的要求**:
 - **主类必须继承 `GameInterface`**，这是与 AIGA 平台集成的必要条件
+- **必须在 `__init__.py` 中暴露 `game_factory` 工厂函数** - AIGA 后端通过此函数创建游戏实例
 - 类名建议以游戏名称命名，如 `GuessNumberGame`、`TicTacToeGame`
+
+**导出示例**:
+```python
+# __init__.py
+from .game import GuessNumberGame
+
+# AIGA 后端通过此工厂函数创建游戏实例
+game_factory = GuessNumberGame
+
+__all__ = ["GuessNumberGame", "game_factory"]
+```
 
 **内部模块建议**:
 - `state.py` - 状态管理（可选，简单游戏可直接在类中管理）
