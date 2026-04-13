@@ -276,7 +276,6 @@ export function useVisualizerLoader() {
     return new Promise((resolve, reject) => {
       const script = document.createElement('script')
       script.src = url
-      script.type = 'module'
       // 添加标记便于识别
       script.dataset.visualizerType = currentGameType.value
 
