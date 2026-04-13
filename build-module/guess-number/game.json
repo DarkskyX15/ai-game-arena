@@ -1,0 +1,146 @@
+{
+  "type": "guess-number",
+  "name": "猜数字 Pro Plus",
+  "description": "双人回合制策略猜数字游戏，率先赢得指定轮数者获胜",
+  "module": "guess_number",
+  "version": "1.0.0",
+  "extra": {
+    "author": "AIGA Contributors",
+    "license": "MIT",
+    "tags": ["策略", "双人", "数字"]
+  },
+  "config": {
+    "random_range": {
+      "type": "group",
+      "name": "随机范围",
+      "description": "随机数的生成范围",
+      "values": {
+        "min": {
+          "type": "int",
+          "name": "最小值",
+          "description": "随机数生成的最小值",
+          "default": 1,
+          "extras": {
+            "type": "slider",
+            "min": 0,
+            "max": 50,
+            "step": 1
+          }
+        },
+        "max": {
+          "type": "int",
+          "name": "最大值",
+          "description": "第1轮随机数生成的最大值",
+          "default": 100,
+          "extras": {
+            "type": "slider",
+            "min": 10,
+            "max": 200,
+            "step": 10
+          }
+        }
+      }
+    },
+    "total_rounds": {
+      "type": "int",
+      "name": "总轮数",
+      "description": "游戏最多进行的轮数",
+      "default": 3,
+      "extras": {
+        "type": "slider",
+        "min": 1,
+        "max": 10,
+        "step": 1
+      }
+    },
+    "target_wins": {
+      "type": "int",
+      "name": "目标胜场",
+      "description": "获胜所需的最少胜场数",
+      "default": 2,
+      "extras": {
+        "type": "slider",
+        "min": 1,
+        "max": 10,
+        "step": 1
+      }
+    },
+    "max_guesses": {
+      "type": "int",
+      "name": "最大猜测次数",
+      "description": "每轮双方共享的猜测次数上限",
+      "default": 20,
+      "extras": {
+        "type": "slider",
+        "min": 2,
+        "max": 100,
+        "step": 2
+      }
+    },
+    "guess_timeout": {
+      "type": "int",
+      "name": "猜测超时时间",
+      "description": "每次猜测的时间限制（秒）",
+      "default": 120,
+      "extras": {
+        "type": "slider",
+        "min": 10,
+        "max": 600,
+        "step": 10
+      }
+    },
+    "range_decay": {
+      "type": "group",
+      "name": "范围衰减",
+      "description": "每轮结束后数字范围的衰减设置",
+      "values": {
+        "enabled": {
+          "type": "bool",
+          "name": "是否启用",
+          "description": "是否启用每轮范围衰减机制",
+          "default": true
+        },
+        "value": {
+          "type": "int",
+          "name": "衰减值",
+          "description": "每轮最大值的减少量",
+          "default": 10,
+          "extras": {
+            "type": "slider",
+            "min": 1,
+            "max": 50,
+            "step": 1
+          }
+        }
+      }
+    }
+  },
+  "files": {
+    "backend": [
+      "__init__.py",
+      "game.py"
+    ],
+    "client": [
+      {
+        "path": "renderer/__init__.py",
+        "prefix": "renderer/",
+        "type": "renderer"
+      },
+      {
+        "path": "renderer/renderer.py",
+        "prefix": "renderer/",
+        "type": "renderer"
+      },
+      {
+        "path": "guess-number-visualizer/dist/visualizer.js",
+        "prefix": "guess-number-visualizer/dist/",
+        "type": "visualizer_index"
+      },
+      {
+        "path": "guess-number-visualizer/dist/style.css",
+        "prefix": "guess-number-visualizer/dist/",
+        "type": "visualizer_css"
+      }
+    ]
+  }
+}
