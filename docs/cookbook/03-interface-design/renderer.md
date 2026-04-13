@@ -239,6 +239,27 @@ __all__ = ["ExportRenderer", "GuessNumberRenderer"]
 - 未知事件可以选择直接转发或忽略
 - 考虑事件处理的顺序和依赖关系
 
+**Renderer 设计范式与客户端约束**：
+
+由于单个 WebSocket 连接中的消息顺序是可控的，客户端（Renderer/Visualizer）的设计取决于服务端选择的设计范式：
+
+| 范式 | 服务端设计 | Renderer 约束 |
+|------|-----------|---------------|
+| **范式1: 状态优先** | 在事件处理函数末尾，**先触发状态同步（`notify_state_changed()`），再发送游戏事件（`emit_game_event()`）** | Renderer 可以混合依赖 `on_state_update` 和 `on_game_event`，因为状态更新先于游戏事件到达 |
+| **范式2: 无特殊设计** | 服务端不保证状态更新与游戏事件的发送顺序 | Renderer **不能**混合依赖状态和事件。单个行为的客户端事件来源必须二选一：<br>① **状态驱动**：从 `on_state_update` 的状态中抽取行为所需信息<br>② **事件驱动**：从 `on_game_event` 的事件数据中获取完整信息（要求事件携带完整数据） |
+
+**服务端范式1 下 Renderer 实现建议**：由于状态更新先于游戏事件到达，Renderer 可以自由选择以下任一方式：
+- 在 `on_state_update` 中根据 `self.state` 生成客户端事件
+- 在 `on_game_event` 中直接使用事件数据生成客户端事件
+- **可以混合依赖**：在 `on_game_event` 中读取 `self.state` 来生成客户端事件
+
+**服务端范式2 下 Renderer 实现建议**：
+- 对于方式1（状态驱动）：在 `on_state_update` 中根据 `self.state` 生成客户端事件
+- 对于方式2（事件驱动）：在 `on_game_event` 中直接使用事件数据生成客户端事件
+- **避免混合依赖**：不要在 `on_game_event` 中读取 `self.state` 来生成客户端事件
+
+**参考**：具体设计范式见 [server.md](./server.md) 中的详细说明。
+
 ---
 
 ### 5. handle_client_event() 方法设计
