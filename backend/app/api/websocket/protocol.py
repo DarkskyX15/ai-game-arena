@@ -119,10 +119,7 @@ async def send_error(websocket: WebSocket, code: str, message: str) -> None:
         message: 错误消息
     """
     error_message = messages.create_error_message(code=code, message=message)
-    try:
-        await websocket.send_json(error_message)
-    except Exception as e:
-        logger.error(f"Failed to send error message: {e}")
+    await websocket.send_json(error_message)
 
 
 async def parse_message(data: str) -> Optional[Tuple[str, Dict[str, Any]]]:
