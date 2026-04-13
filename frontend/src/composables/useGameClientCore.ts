@@ -72,12 +72,30 @@ export function useGameClientCore() {
       // 订阅服务器消息（唯一的消息监听器）
       unsubscribeMessageListener = wsStore.addMessageListener(handleServerMessage)
 
+      // 等待 authenticated 事件，确保 playerId 已设置
+      if (mode === 'player') {
+        await waitForAuthentication()
+      }
+
       status.value = 'connected'
     } catch (err: any) {
       console.error('[GameClientCore] Failed to connect:', err)
       status.value = 'error'
       error.value = err.message || 'Failed to connect to game server'
       throw err
+    }
+  }
+
+  /**
+   * 等待认证完成（playerId 被设置）
+   */
+  async function waitForAuthentication(timeoutMs: number = 5000): Promise<void> {
+    const startTime = Date.now()
+    while (!gameStateStore.playerId && Date.now() - startTime < timeoutMs) {
+      await new Promise(resolve => setTimeout(resolve, 50))
+    }
+    if (!gameStateStore.playerId) {
+      console.warn('[GameClientCore] Authentication timeout, playerId not received')
     }
   }
 

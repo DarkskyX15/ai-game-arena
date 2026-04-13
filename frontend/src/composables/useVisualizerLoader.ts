@@ -112,6 +112,8 @@ export function useVisualizerLoader() {
     containerElement.value = container
     visualizerContext.value = context
 
+    console.log('[useVisualizerLoader] context:', context)
+
     try {
       // 1. 获取服务器上的版本号
       const versionResponse = await visualizerApi.getVersion(gameType)
