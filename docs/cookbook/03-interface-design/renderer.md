@@ -8,6 +8,8 @@
 
 ## 概述
 
+> **⚠️ 重要**: Renderer **必须**继承 `RendererBase` 基类，这是与 AIGA 客户端集成的必要条件。禁止重写 `__init__` 方法，初始化逻辑应在 `initialize()` 方法中实现。
+
 Renderer 是 AIGA 客户端的核心组件，作为游戏逻辑与用户代码之间的桥梁，负责：
 1. **状态过滤**: 在渲染自然语言时移除敏感信息，生成玩家特定的状态视图
 2. **自然语言渲染**: 将游戏状态转换为 AI 可理解的文本描述
@@ -100,6 +102,7 @@ class RendererBase(ABC):
 
 **必须满足的要求**:
 - **主类必须继承 `RendererBase`**，这是与 AIGA 客户端集成的必要条件
+- **禁止重写 `__init__` 方法** - `RendererBase` 的 `__init__` 已经初始化了必要属性（`core`, `state`, `player_id` 等），重写可能导致初始化失败。如有自定义初始化需求，请在 `initialize()` 方法中实现
 - 类名建议以游戏名称命名，如 `GuessNumberRenderer`
 
 **推荐设计**:
