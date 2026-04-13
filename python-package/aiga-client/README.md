@@ -82,7 +82,15 @@ core = AgentClientCore(
 await core.connect()
 
 # 添加事件监听器
-core.add_event_listener("action_required", handler)
+listener_id = core.add_event_listener("action_required", handler)
+
+# 使用装饰器注册监听器
+@core.on("game_started")
+async def on_game_started(data):
+    print(f"Game started: {data}")
+
+# 移除事件监听器
+core.remove_event_listener(listener_id)
 
 # 发送事件
 await core.send_event("action_submit", {"action": "move"})
@@ -96,6 +104,13 @@ await core.disconnect()
 - `game_type`: 游戏类型
 - `player_id`: 玩家 ID
 - `state`: 当前游戏状态
+- `state_version`: 状态版本号
+- `latency`: 网络延迟（毫秒）
+
+**方法**:
+- `add_event_listener(event_type, callback)`: 添加事件监听器，返回 listener_id
+- `remove_event_listener(listener_id)`: 移除事件监听器
+- `on(event_type)`: 装饰器语法糖，用于注册事件监听器
 
 ### RendererLoader
 
@@ -112,6 +127,9 @@ renderer = await loader.load_renderer(game_type, core)
 - 自动版本检查和缓存更新
 - 支持多级目录结构的 Renderer 文件
 - 基于哈希的文件完整性验证
+
+**方法**:
+- `clear_cache(game_type=None)`: 清除缓存，不传参数则清除所有缓存
 
 ### RendererBase
 
