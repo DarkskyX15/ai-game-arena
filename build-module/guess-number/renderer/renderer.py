@@ -22,11 +22,11 @@ class GuessNumberRenderer(RendererBase):
 
         在服务器总线处理函数注入后调用
         """
-        self._local_state: Optional[Dict[str, Any]] = None
+        await self.emit_client_event("initialized", {"player_id": self.player_id})
 
     async def cleanup(self) -> None:
         """清理资源"""
-        self._local_state = None
+        pass
 
     async def on_state_update(self, is_full: bool, state: Dict[str, Any], version: int) -> None:
         """
@@ -37,8 +37,6 @@ class GuessNumberRenderer(RendererBase):
             state: 游戏状态
             version: 状态版本
         """
-        self._local_state = state
-
         # 生成玩家特定视图
         view = self._generate_player_view(state)
 
@@ -124,8 +122,8 @@ class GuessNumberRenderer(RendererBase):
         """处理回合切换事件"""
         if data["current_player"] == self.player_id:
             # 轮到当前玩家，发送 your_turn 事件
-            view = self._generate_player_view(self._local_state)
-            current_round = self._get_current_round(self._local_state)
+            view = self._generate_player_view(self.state)
+            current_round = self._get_current_round(self.state)
 
             await self.emit_client_event("your_turn", {
                 "valid_range": view.get("valid_range", [1, 100]),
@@ -142,7 +140,7 @@ class GuessNumberRenderer(RendererBase):
 
         # 获取当前比分
         scores = {}
-        state = self._local_state or {}
+        state = self.state or {}
         for player in state.get("players", []):
             scores[player["id"]] = player.get("wins", 0)
 
@@ -172,13 +170,13 @@ class GuessNumberRenderer(RendererBase):
         guess_number = data.get("guess_number")
 
         # 验证是否轮到当前玩家
-        current_round = self._get_current_round(self._local_state)
+        current_round = self._get_current_round(self.state)
         if not current_round or current_round.get("current_player") != self.player_id:
             await self.emit_client_event("error", {"message": "还未轮到你"})
             return
 
         # 验证猜测数字
-        view = self._generate_player_view(self._local_state)
+        view = self._generate_player_view(self.state)
         valid_range = view.get("valid_range", [1, 100])
 
         if not isinstance(guess_number, int) or guess_number < valid_range[0] or guess_number > valid_range[1]:
@@ -257,7 +255,7 @@ class GuessNumberRenderer(RendererBase):
 
     def _get_player_nickname(self, player_id: str) -> str:
         """获取玩家昵称"""
-        state = self._local_state
+        state = self.state
         if not state:
             return player_id
 

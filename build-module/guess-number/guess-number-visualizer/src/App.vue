@@ -90,6 +90,15 @@ const currentPlayerNickname = computed(() => {
   return player?.nickname || currentPlayer.value;
 });
 const isMyTurn = computed(() => {
+  // 调试信息
+  console.log('isMyTurn debug:', {
+    mode: props.mode,
+    modeCheck: props.mode === 'player',
+    currentPlayer: currentPlayer.value,
+    playerId: props.playerId,
+    playerIdCheck: currentPlayer.value === props.playerId,
+    isMyTurn: props.mode === 'player' && currentPlayer.value === props.playerId
+  });
   return props.mode === 'player' && currentPlayer.value === props.playerId;
 });
 const remainingGuesses = computed(() => {
@@ -175,14 +184,19 @@ onUnmounted(() => {
 
 <style scoped>
 .guess-number-game {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
   width: 100%;
   max-width: 600px;
   margin: 0 auto;
   padding: 16px;
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, sans-serif;
   background-color: #f5f5f5;
-  min-height: 100vh;
   box-sizing: border-box;
+  overflow-y: auto;
 }
 
 .viewer-banner {

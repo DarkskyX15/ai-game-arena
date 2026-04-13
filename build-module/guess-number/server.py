@@ -280,9 +280,6 @@ class GuessNumberGame(GameInterface):
         # 处理猜测
         result = self._process_guess(player_id, guess_number, current_round)
 
-        # 广播猜测结果
-        await self._emit_guess_result(player_id, guess_number, result)
-
         # 检查是否猜中
         if result == "correct":
             await self._end_round(player_id)
@@ -294,8 +291,11 @@ class GuessNumberGame(GameInterface):
                 # 切换玩家
                 await self._switch_player()
 
-        # 通知状态变更
-        await self.notify_state_changed()
+        # 通知状态变更（必须在发送游戏事件之前）
+        await self.notify_state_changed(True)
+
+        # 广播猜测结果
+        await self._emit_guess_result(player_id, guess_number, result)
 
     async def _handle_start_game(self, data: Dict[str, Any]) -> Dict[str, Any]:
         """处理开始游戏事件"""
@@ -312,7 +312,7 @@ class GuessNumberGame(GameInterface):
         await self._start_round(1)
 
         # 通知状态变更
-        await self.notify_state_changed()
+        await self.notify_state_changed(True)
         
         return {"success": True, "message": "Game started"}
 
@@ -354,35 +354,36 @@ class GuessNumberGame(GameInterface):
             self.state.status = "finished"
             self.state.winner = winner
 
+        # 通知状态变更（必须在发送游戏事件之前）
+        await self.notify_state_changed(True)
+
         # 发送游戏结束事件
         await self._emit_game_ended("player_disconnected")
 
-        # 通知状态变更
-        await self.notify_state_changed()
-        
         return {"success": True, "message": "Player disconnected handled"}
 
     async def _handle_force_end(self, data: Dict[str, Any]) -> Dict[str, Any]:
         """处理强制结束事件"""
         if self.state:
             self.state.status = "finished"
-            
+
             # 根据当前比分确定胜者
             if self.state.players:
                 max_wins = max(p.wins for p in self.state.players)
                 winners = [p.id for p in self.state.players if p.wins == max_wins]
                 self.state.winner = winners[0] if len(winners) == 1 else None
-            
+
+            # 通知状态变更（必须在发送游戏事件之前）
+            await self.notify_state_changed(True)
             await self._emit_game_ended("force_end")
-            await self.notify_state_changed()
-        
+
         return {"success": True, "message": "Game force ended"}
 
     async def _handle_force_stop(self, data: Dict[str, Any]) -> Dict[str, Any]:
         """处理强制停止事件"""
         if self.state:
             self.state.status = "finished"
-            await self.notify_state_changed()
+            await self.notify_state_changed(True)
         
         return {"success": True, "message": "Game force stopped"}
 
@@ -458,6 +459,9 @@ class GuessNumberGame(GameInterface):
         self.state.rounds.append(new_round)
         self.state.current_round = round_number
 
+        # 通知状态变更（必须在发送游戏事件之前）
+        await self.notify_state_changed(True)
+
         # 发送轮次开始事件
         await self._emit_round_started(new_round)
 
@@ -466,7 +470,7 @@ class GuessNumberGame(GameInterface):
         current_round = self.state.get_current_round()
         if not current_round:
             return
-            
+
         current_round.winner = winner
         current_round.status = "finished"
 
@@ -477,16 +481,73 @@ class GuessNumberGame(GameInterface):
                     player.wins += 1
                     break
 
-        # 发送轮次结束事件
-        await self._emit_round_ended(current_round)
-
         # 检查游戏是否结束
         if self._check_game_over():
+            # 通知状态变更（必须在发送游戏事件之前）
+            await self.notify_state_changed(True)
+            # 发送轮次结束事件
+            await self._emit_round_ended(current_round)
             return
 
-        # 开始下一轮
+        # 游戏继续，开始下一轮
         if self.state.current_round < self.config.total_rounds:
-            await self._start_round(self.state.current_round + 1)
+            # 通知状态变更（必须在发送游戏事件之前）
+            await self.notify_state_changed(True)
+            # 发送轮次结束事件
+            await self._emit_round_ended(current_round)
+            # 开始新轮（需要发送 round_started 事件）
+            await self._start_round(self.state.current_round + 1, send_event=True)
+
+    async def _start_round(self, round_number: int, send_event: bool = True) -> None:
+        """开始新轮次
+
+        Args:
+            round_number: 轮次编号
+            send_event: 是否发送 round_started 事件（仅内部调用时可为 False）
+        """
+        # 计算数字范围
+        min_num = self.config.min_number
+        max_num = self.config.max_number
+
+        if self.config.enable_decay and round_number > 1:
+            decay = (round_number - 1) * self.config.decay_value
+            max_num = max(min_num + 1, max_num - decay)
+
+        # 生成目标数字
+        target = random.randint(min_num, max_num)
+
+        # 确定首位玩家
+        if round_number == 1:
+            first_player = random.choice([p.id for p in self.players])
+        else:
+            # 上轮胜者先猜，平局则交替
+            prev_round = self.state.rounds[-1]
+            if prev_round.winner:
+                first_player = prev_round.winner
+            else:
+                prev_first = prev_round.current_player
+                first_player = [p.id for p in self.players if p.id != prev_first][0]
+
+        # 创建轮次
+        new_round = Round(
+            round_number=round_number,
+            min_number=min_num,
+            max_number=max_num,
+            target_number=target,
+            current_player=first_player,
+            guess_count=0,
+            guess_history=[],
+            winner=None,
+            status="playing"
+        )
+
+        self.state.rounds.append(new_round)
+        self.state.current_round = round_number
+
+        # 发送轮次开始事件
+        if send_event:
+            await self.notify_state_changed(True)
+            await self._emit_round_started(new_round)
 
     def _check_game_over(self) -> bool:
         """检查游戏是否结束，返回是否结束"""
@@ -515,7 +576,7 @@ class GuessNumberGame(GameInterface):
         current_round = self.state.get_current_round()
         if not current_round:
             return
-            
+
         current_player = current_round.current_player
 
         # 切换到另一位玩家
@@ -523,6 +584,9 @@ class GuessNumberGame(GameInterface):
             if player.id != current_player:
                 current_round.current_player = player.id
                 break
+
+        # 通知状态变更（必须在发送游戏事件之前）
+        await self.notify_state_changed(True)
 
         # 发送回合切换事件
         await self._emit_turn_switched(current_player, current_round.current_player, "guess_made")
