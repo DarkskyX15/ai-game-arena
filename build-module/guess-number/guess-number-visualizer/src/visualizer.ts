@@ -115,4 +115,16 @@ class GuessNumberVisualizer implements VisualizerInstance {
   }
 }
 
+/**
+ * 创建 Visualizer 实例
+ * 此函数被暴露到 window 对象，供 AIGA 前端加载调用
+ */
+function createVisualizer(): VisualizerInstance {
+  return new GuessNumberVisualizer();
+}
+
+// 将 createVisualizer 暴露到全局 window 对象
+(window as any).createVisualizer = createVisualizer;
+
 export default GuessNumberVisualizer;
+export { createVisualizer };

@@ -3,7 +3,7 @@
   "name": "猜数字 Pro Plus",
   "description": "双人回合制策略猜数字游戏，率先赢得指定轮数者获胜",
   "module": "guess_number",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "extra": {
     "author": "AIGA Contributors",
     "license": "MIT",
@@ -118,7 +118,7 @@
   "files": {
     "backend": [
       "__init__.py",
-      "game.py"
+      "server.py"
     ],
     "client": [
       {
@@ -132,14 +132,9 @@
         "type": "renderer"
       },
       {
-        "path": "guess-number-visualizer/dist/visualizer.js",
+        "path": "guess-number-visualizer/dist/visualizer.iife.js",
         "prefix": "guess-number-visualizer/dist/",
         "type": "visualizer_index"
-      },
-      {
-        "path": "guess-number-visualizer/dist/style.css",
-        "prefix": "guess-number-visualizer/dist/",
-        "type": "visualizer_css"
       }
     ]
   }
