@@ -98,12 +98,25 @@ class RendererBase(ABC):
 **需要明确的内容**:
 - Renderer 类的名称和继承关系？
 - 需要哪些内部属性来维护状态？
+- 通过 `ExportRenderer` 导出的具体类是？
 - 是否需要额外的辅助类来封装特定功能？
 
 **必须满足的要求**:
 - **主类必须继承 `RendererBase`**，这是与 AIGA 客户端集成的必要条件
 - **禁止重写 `__init__` 方法** - `RendererBase` 的 `__init__` 已经初始化了必要属性（`core`, `state`, `player_id` 等），重写可能导致初始化失败。如有自定义初始化需求，请在 `initialize()` 方法中实现
+- **必须通过 `ExportRenderer` 导出** - AIGA 客户端通过 `ExportRenderer` 名称加载 Renderer 类，必须在 `__init__.py` 中导出此名称
 - 类名建议以游戏名称命名，如 `GuessNumberRenderer`
+
+**导出示例**:
+```python
+# renderer/__init__.py
+from .renderer import GuessNumberRenderer
+
+# AIGA 客户端通过此名称加载 Renderer
+ExportRenderer = GuessNumberRenderer
+
+__all__ = ["ExportRenderer", "GuessNumberRenderer"]
+```
 
 **推荐设计**:
 - **状态过滤类**（可选）: 将状态过滤逻辑封装为独立的类，如 `StateFilter`，使代码结构更清晰
