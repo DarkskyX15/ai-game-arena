@@ -418,53 +418,6 @@ class GuessNumberGame(GameInterface):
 
         return result
 
-    async def _start_round(self, round_number: int) -> None:
-        """开始新轮次"""
-        # 计算数字范围
-        min_num = self.config.min_number
-        max_num = self.config.max_number
-
-        if self.config.enable_decay and round_number > 1:
-            decay = (round_number - 1) * self.config.decay_value
-            max_num = max(min_num + 1, max_num - decay)
-
-        # 生成目标数字
-        target = random.randint(min_num, max_num)
-
-        # 确定首位玩家
-        if round_number == 1:
-            first_player = random.choice([p.id for p in self.players])
-        else:
-            # 上轮胜者先猜，平局则交替
-            prev_round = self.state.rounds[-1]
-            if prev_round.winner:
-                first_player = prev_round.winner
-            else:
-                prev_first = prev_round.current_player
-                first_player = [p.id for p in self.players if p.id != prev_first][0]
-
-        # 创建轮次
-        new_round = Round(
-            round_number=round_number,
-            min_number=min_num,
-            max_number=max_num,
-            target_number=target,
-            current_player=first_player,
-            guess_count=0,
-            guess_history=[],
-            winner=None,
-            status="playing"
-        )
-
-        self.state.rounds.append(new_round)
-        self.state.current_round = round_number
-
-        # 通知状态变更（必须在发送游戏事件之前）
-        await self.notify_state_changed(True)
-
-        # 发送轮次开始事件
-        await self._emit_round_started(new_round)
-
     async def _end_round(self, winner: Optional[str]) -> None:
         """结束当前轮次"""
         current_round = self.state.get_current_round()
