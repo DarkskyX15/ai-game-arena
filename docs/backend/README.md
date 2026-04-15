@@ -112,7 +112,7 @@ backend/
 │   │   ├── id_generator.py
 │   │   └── api_key_cache.py
 │   └── games/                # 内置游戏模块
-│       └── guess_number_pro/
+│       └── guess_number/
 ├── main.py                   # 应用入口
 └── requirements.txt          # 依赖列表
 ```
@@ -189,4 +189,4 @@ aiga-bricks  # 本地包
 
 ---
 
-*文档版本: 2026-04-05*
+*文档版本: 2026-04-15*

@@ -143,10 +143,10 @@ class StateSync:
 |------|------|------|
 | `game_id` | `str` | 游戏唯一ID |
 | `validation_interval` | `int` | 校验间隔（同步次数） |
-| `_state` | `Dict[str, Any]` | 当前状态 |
-| `_version` | `int` | 状态版本号 |
-| `_sync_count` | `int` | 同步计数器 |
-| `_state_hash` | `str` | 状态哈希值（前8位） |
+| `_state` | `Dict[str, Any]` | 当前状态（内部属性） |
+| `_version` | `int` | 状态版本号（内部属性） |
+| `_sync_count` | `int` | 同步计数器（内部属性） |
+| `_state_hash` | `str` | 状态哈希值，前8位（内部属性） |
 
 ---
 
@@ -541,9 +541,9 @@ except Exception as e:
 
 - [websocket-protocol.md](websocket-protocol.md) - WebSocket 消息协议
 - [game-session.md](game-session.md) - GameSession 系统
-- [room-manager.md](../files-overview.md#room_managerpy) - 房间管理器
+- [room-manager.md](./files-overview.md#roommanagerpy) - 房间管理器
 - [state_sync.py](../files-overview.md#state_syncpy) - 状态同步模块
 
 ---
 
-*文档版本: 2026-04-05*
+*文档版本: 2026-04-15*

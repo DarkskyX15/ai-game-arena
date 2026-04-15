@@ -79,7 +79,7 @@ def __init__(self, game_id: str) -> None:
 
 ```python
 @abstractmethod
-def setup(self, config: Dict[str, Any]) -> None:
+def setup(self, config: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     """
     设置游戏配置
     
@@ -88,6 +88,11 @@ def setup(self, config: Dict[str, Any]) -> None:
     
     Args:
         config: 游戏配置字典
+        
+    Returns:
+        Optional[Dict[str, Any]]: 
+            - 返回 None 表示配置成功
+            - 返回 Dict 表示配置失败，返回的错误信息字典会被填充到外部的 details 字段中
     """
     pass
 ```
@@ -96,12 +101,22 @@ def setup(self, config: Dict[str, Any]) -> None:
 - 在游戏创建后调用
 - 用于应用用户配置（如最大玩家数、游戏模式等）
 - 子类应在此保存配置供后续使用
+- 配置验证失败时返回包含错误信息的字典，成功时返回 None
 
 **示例**:
 ```python
-def setup(self, config: Dict[str, Any]) -> None:
-    self.max_players = config.get("max_players", 2)
-    self.game_mode = config.get("mode", "standard")
+def setup(self, config: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    try:
+        self.max_players = config.get("max_players", 2)
+        self.game_mode = config.get("mode", "standard")
+        
+        # 验证配置
+        if self.max_players < 2:
+            return {"field": "max_players", "error": "max_players must be >= 2"}
+        
+        return None  # 配置成功
+    except Exception as e:
+        return {"field": "config", "error": str(e)}
 ```
 
 ---
@@ -495,7 +510,7 @@ async def notify_remove_player(self, player_id: str) -> None:
 
 ```python
 from aiga_bricks import GameInterface
-from typing import Dict, Any
+from typing import Dict, Any, Optional
 
 class TicTacToeGame(GameInterface):
     """井字棋游戏实现"""
@@ -508,8 +523,12 @@ class TicTacToeGame(GameInterface):
         self.winner = None
         self.max_players = 2
     
-    def setup(self, config: Dict[str, Any]) -> None:
+    def setup(self, config: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         self.max_players = config.get("max_players", 2)
+        # 验证配置
+        if self.max_players < 2:
+            return {"field": "max_players", "error": "max_players must be >= 2"}
+        return None  # 配置成功
     
     def get_state(self) -> Dict[str, Any]:
         return {
@@ -604,4 +623,4 @@ class TicTacToeGame(GameInterface):
 
 ---
 
-*文档版本: 2026-04-06*
+*文档版本: 2026-04-15*

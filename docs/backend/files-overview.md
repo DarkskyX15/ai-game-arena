@@ -104,7 +104,7 @@ backend/
 ### game.json (游戏配置文件)
 **功能**: 游戏模块的配置文件
 
-**位置**: `game-modules/{game_module_name}/game.json`
+**位置**: 位于游戏模块的根目录下（`{game_module}/game.json`）
 
 **主要职责**:
 - 定义游戏基本信息（type, name, description, version）
@@ -495,4 +495,4 @@ utils/*
 
 ---
 
-*文档版本: 2026-04-05*
+*文档版本: 2026-04-15*

@@ -1,7 +1,7 @@
 # AIGA 游戏模块开发 Cookbook
 
 > **版本**: v2.0  
-> **更新日期**: 2026-04-13
+> **更新日期**: 2026-04-15
 
 本 Cookbook 提供创建 AIGA 游戏模块的完整标准操作流程 (SOP)，从游戏规则制定到最终代码实现，帮助开发者系统性地开发高质量的游戏模块。
 
@@ -88,9 +88,9 @@
 │  ┌─────────────────┐                                                     │
 │  │ 第四阶段：代码实现   │                                                  │
 │  ├─────────────────┤                                                     │
-│  │ 4.1 服务器逻辑    │ ──────► game.py, state.py, actions.py              │
-│  │ 4.2 Renderer逻辑 │ ──────► files/renderer.py                          │
-│  │ 4.3 Visualizer逻辑│ ──────► files/visualizer.js                        │
+│  │ 4.1 服务器逻辑    │ ──────► game.py, state.py, types.py                │
+│  │ 4.2 Renderer逻辑 │ ──────► renderer/renderer.py                       │
+│  │ 4.3 Visualizer逻辑│ ──────► {game_name}-visualizer/dist/visualizer.js  │
 │  │ 4.4 配置文件     │ ──────► game.json                                    │
 │  └─────────────────┘                                                     │
 │                                                                          │
