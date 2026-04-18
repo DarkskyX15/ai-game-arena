@@ -1,991 +1,494 @@
-# aiga-devtools 设计方案
+# AIGA DevTools 设计方案
 
-> AIGA 游戏模块开发测试与调试工具
-
-**版本**: v1.0  
-**日期**: 2026-04-15
+> **版本**: v1.0  
+> **更新日期**: 2026-04-17  
+> **状态**: 设计阶段
 
 ---
 
-## 一、背景与目标
+## 一、设计目标
 
-### 1.1 现状问题
+AIGA DevTools 是一个**游戏模块开发调试工具**，旨在解决以下痛点：
 
-当前 AIGA 游戏模块开发存在以下痛点：
+1. **开发割裂**: Visualizer、Renderer、Server Logic 三部分独立开发，难以联调
+2. **环境依赖**: 需要完整部署后端才能测试游戏模块
+3. **调试困难**: 缺乏实时状态查看、事件追踪、热重载等开发友好功能
+4. **反馈滞后**: 修改代码后需要重新打包、安装、重启才能看到效果
 
-1. **无法独立测试服务端逻辑**：开发者编写完 `GameInterface` 实现后，必须启动完整的后端服务（FastAPI + 数据库 + 认证系统）才能验证逻辑是否正确
-2. **无法独立测试 Renderer**：Renderer 依赖 `aiga-client` 的双总线架构，测试时需要真实的 WebSocket 连接和服务器
-3. **缺乏完整流程模拟**：无法便捷地模拟多玩家交互、断线重连、异常事件等场景
-4. **调试困难**：游戏状态变化、事件流转缺乏可视化手段，只能依赖日志排查
+### 核心价值
 
-### 1.2 设计目标
-
-构建一个轻量级 Mock 测试服务 **aiga-devtools**，面向游戏模块开发者，提供：
-
-- **零依赖启动**：不依赖后端数据库、认证系统，在游戏模块目录下直接启动
-- **服务端逻辑单元测试**：直接加载 `GameInterface` 实现，验证 setup / 状态 / 事件处理
-- **完整游戏流程模拟**：模拟 GameSession 生命周期，支持多玩家加入、交互、断线
-- **Renderer 测试**：模拟 Core 双总线环境，验证 Renderer 的状态渲染和事件转换
-- **Web 调试面板**：提供可视化界面，实时查看游戏状态、事件日志、模拟玩家操作
-
-### 1.3 面向用户
-
-| 用户 | 使用场景 |
-|------|----------|
-| **游戏模块开发者** | 开发 `server.py` (GameInterface)、`renderer.py` (RendererBase) 时的测试与调试 |
+- **一体化开发**: 在一个工具中同时调试 Visualizer、Renderer、Server Logic
+- **零配置启动**: 通过命令行快速启动，自动解析 game.json 配置
+- **实时热重载**: 代码修改后自动重载对应组件
+- **状态可视化**: 实时查看游戏状态、事件流、日志输出
 
 ---
 
 ## 二、架构设计
 
-### 2.1 整体架构
+### 2.1 整体架构图
 
 ```
-┌─────────────────────────────────────────────────────────────────┐
-│                        aiga-devtools                             │
-├─────────────────────────────────────────────────────────────────┤
-│                                                                  │
-│  ┌─────────────────┐     ┌──────────────────────────────────┐  │
-│  │   CLI 入口       │     │         Mock 服务器               │  │
-│  │  (启动/配置)     │────►│                                  │  │
-│  └─────────────────┘     │  ┌────────────┐  ┌───────────┐  │  │
-│                           │  │MockSession │  │ HTTP 服务  │  │  │
-│                           │  │(模拟       │  │ (REST API  │  │  │
-│                           │  │GameSession)│  │ + Web 面板)│  │  │
-│                           │  └─────┬──────┘  └─────┬─────┘  │  │
-│                           │        │               │         │  │
-│                           │  ┌─────┴──────┐  ┌─────┴─────┐  │  │
-│                           │  │  WS 端点   │  │ 静态文件   │  │  │
-│                           │  │ (模拟后端  │  │ (调试面板  │  │  │
-│                           │  │  WebSocket)│  │  HTML/JS)  │  │  │
-│                           │  └────────────┘  └───────────┘  │  │
-│                           └──────────────────────────────────┘  │
-│                                                                  │
-│  ┌──────────────────────────────────────────────────────────┐  │
-│  │                     测试辅助模块                           │  │
-│  │                                                          │  │
-│  │  ┌───────────────┐  ┌───────────┐  ┌─────────────────┐  │  │
-│  │  │ GameHarness   │  │  MockBus  │  │  RendererHarness│  │  │
-│  │  │ (GameInterface│  │ (模拟回调 │  │  (Renderer      │  │  │
-│  │  │  测试驱动)    │  │  和事件)  │  │   测试驱动)     │  │  │
-│  │  └───────────────┘  └───────────┘  └─────────────────┘  │  │
-│  └──────────────────────────────────────────────────────────┘  │
-│                                                                  │
-└─────────────────────────────────────────────────────────────────┘
+┌─────────────────────────────────────────────────────────────────────────┐
+│                         AIGA DevTools 架构                               │
+├─────────────────────────────────────────────────────────────────────────┤
+│                                                                          │
+│  ┌─────────────────────────────────────────────────────────────────┐    │
+│  │                     DevTools CLI (入口)                          │    │
+│  │  aiga.devtools.run_dev_server(game_path: str, load_js: bool)     │    │
+│  └────────────────────────────────┬────────────────────────────────┘    │
+│                                   │                                      │
+│                                   ▼                                      │
+│  ┌─────────────────────────────────────────────────────────────────┐    │
+│  │                   DevServer (FastAPI)                            │    │
+│  │                                                                  │    │
+│  │  ┌─────────────┐  ┌─────────────┐  ┌─────────────────────────┐  │    │
+│  │  │  Static     │  │  WebSocket  │  │  Game Module Loader     │  │    │
+│  │  │  Files      │  │  Endpoint   │  │  (Renderer + Server)    │  │    │
+│  │  │  /files/*   │  │  /ws/       │  │                         │  │    │
+│  │  └─────────────┘  └─────────────┘  └─────────────────────────┘  │    │
+│  └────────────────────────────────┬────────────────────────────────┘    │
+│                                   │                                      │
+│           ┌───────────────────────┼───────────────────────┐              │
+│           ▼                       ▼                       ▼              │
+│  ┌─────────────┐          ┌─────────────┐          ┌─────────────┐       │
+│  │  DevTool    │          │  Renderer   │          │  Server     │       │
+│  │  Frontend   │◄────────►│  Process    │◄────────►│  Logic      │       │
+│  │  (Vue 3)    │   WS     │  (Python)   │   IPC    │  (Python)   │       │
+│  └─────────────┘          └─────────────┘          └─────────────┘       │
+│         │                       │                       │                │
+│         │                       │                       │                │
+│         ▼                       ▼                       ▼                │
+│  ┌─────────────────────────────────────────────────────────────────┐    │
+│  │                      Game State Store                            │    │
+│  │         (共享状态，支持热重载和状态快照)                           │    │
+│  └─────────────────────────────────────────────────────────────────┘    │
+│                                                                          │
+└─────────────────────────────────────────────────────────────────────────┘
 ```
 
-### 2.2 核心组件
+### 2.2 核心组件说明
 
-| 组件 | 职责 | 对应真实组件 |
-|------|------|-------------|
-| **MockSession** | 模拟 `GameSession` 的完整生命周期 | `backend/app/core/game_manager.py: GameSession` |
-| **MockStateSync** | 模拟状态同步，生成 full/delta 消息 | `backend/app/core/state_sync.py: StateSync` |
-| **MockRoomManager** | 管理 WebSocket 连接，广播消息 | `backend/app/core/room_manager.py: RoomManager` |
-| **GameHarness** | 直接测试 GameInterface 实现的测试驱动 | 无（新增） |
-| **RendererHarness** | 直接测试 RendererBase 实现的测试驱动 | 无（新增） |
-| **EventRecorder** | 记录所有事件流转，供调试和断言 | 无（新增） |
-| **Web 调试面板** | 可视化游戏状态、事件日志、模拟操作 | 无（新增） |
-
-### 2.3 与真实后端的关系
-
-Mock 服务器复用真实后端的核心抽象，但**不依赖**后端的任何模块：
-
-```
-真实后端                          aiga-devtools
-────────                          ────────────
-GameSession                  ──►  MockSession（简化重新实现）
-  ├── GameInterface (aiga-bricks) ──► 直接复用（import aiga_bricks）
-  ├── StateSync              ──►  MockStateSync（复用 jsonpatch 逻辑）
-  ├── RoomManager            ──►  MockRoomManager（简化实现）
-  ├── MessageBus             ──►  不需要（用 EventRecorder 替代）
-  └── Database / Auth        ──►  不需要（跳过认证）
-```
-
-**依赖关系**：`aiga-devtools` 仅依赖 `aiga-bricks`（GameInterface 定义），不依赖 `backend` 或 `aiga-client`。
+| 组件 | 职责 | 技术栈 |
+|------|------|--------|
+| **DevTools CLI** | 命令行入口，解析参数，启动服务器 | Python (Click/Argparse) |
+| **DevServer** | FastAPI 服务，提供 HTTP/WebSocket 端点 | FastAPI + Uvicorn |
+| **Module Loader** | 加载游戏模块，管理 Renderer 和 Server Logic | Python (importlib) |
+| **Renderer Process** | 运行游戏 Renderer，处理状态过滤和渲染 | Python (aiga-bricks) |
+| **Server Logic** | 运行游戏核心逻辑，处理事件和状态变更 | Python (GameInterface) |
+| **DevTool Frontend** | 调试界面，状态可视化，事件追踪 | Vue 3 + TypeScript |
+| **State Store** | 共享游戏状态，支持快照和热重载 | Python (内存/Redis) |
 
 ---
 
-## 三、功能详细设计
+## 三、详细设计
 
-### 3.1 GameHarness - 服务端逻辑测试驱动
-
-直接加载并驱动 `GameInterface` 实现，无需网络层。
-
-**核心功能**：
-
-```python
-from aiga_devtools import GameHarness
-
-# 1. 加载游戏模块
-harness = GameHarness.from_module("path/to/game_module")
-# 或直接传入工厂函数
-harness = GameHarness(factory=game_factory)
-
-# 2. 配置游戏
-harness.setup({"total_rounds": 3, "max_guesses": 10})
-
-# 3. 初始化
-await harness.initialize()
-
-# 4. 添加玩家
-p1 = await harness.add_player("player1", nickname="Alice")
-p2 = await harness.add_player("player2", nickname="Bob")
-
-# 5. 开始游戏
-await harness.start_game()
-
-# 6. 模拟游戏事件
-await harness.send_game_event(p1, "guess", {"guess_number": 50})
-
-# 7. 检查状态
-state = harness.get_state()
-assert state["status"] == "playing"
-
-# 8. 查看事件记录
-events = harness.get_events()  # 所有 state_changed 和 game_event 的记录
-events = harness.get_events(event_type="game_event")  # 过滤特定类型
-
-# 9. 模拟系统事件
-await harness.send_system_event("force_stop", {})
-
-# 10. 检查游戏结束
-assert harness.is_game_over()
-```
-
-**关键设计**：
-- `GameHarness` 内部创建 `GameInterface` 实例，注册 mock 回调函数
-- `on_state_changed` 回调：记录状态变化历史，生成 full/delta 消息
-- `send_game_event` 回调：记录所有发出的游戏事件（目标玩家、事件类型、数据）
-- `on_remove_player` 回调：记录玩家移除事件
-- 提供 `EventRecorder` 收集所有事件，支持过滤、搜索、断言
-
-**EventRecorder 设计**：
-
-```python
-class EventRecorder:
-    """事件记录器 - 记录所有事件流转"""
-
-    def get_all(self) -> List[RecordedEvent]
-    def get_by_type(self, event_type: str) -> List[RecordedEvent]
-    def get_state_changes(self) -> List[StateChangeRecord]
-    def get_game_events(self) -> List[GameEventRecord]
-    def get_game_events_for(self, player_id: str) -> List[GameEventRecord]
-    def last_state(self) -> Dict[str, Any]
-    def clear(self)
-
-@dataclass
-class RecordedEvent:
-    timestamp: float
-    category: str       # "state_change" | "game_event" | "system_event" | "player_removed"
-    data: Dict[str, Any]
-
-@dataclass
-class StateChangeRecord:
-    timestamp: float
-    is_full: bool
-    state: Dict[str, Any]
-    version: int
-
-@dataclass
-class GameEventRecord:
-    timestamp: float
-    target_player_id: str   # "*" 表示广播
-    event_type: str
-    data: Dict[str, Any]
-```
-
-### 3.2 RendererHarness - Renderer 测试驱动
-
-模拟 `AgentClientCore` 的双总线环境，直接测试 Renderer 逻辑。
-
-**核心功能**：
-
-```python
-from aiga_devtools import RendererHarness
-
-# 1. 加载 Renderer
-harness = RendererHarness.from_module("path/to/renderer_module")
-
-# 2. 初始化（自动注入 mock 回调）
-await harness.initialize(player_id="p_001")
-
-# 3. 模拟服务器发送全量状态
-await harness.push_state_update(is_full=True, state={
-    "status": "playing",
-    "players": [...],
-    "current_round": 1
-}, version=1)
-
-# 4. 模拟服务器发送游戏事件
-await harness.push_game_event("round_started", {
-    "round_number": 1,
-    "min_number": 1,
-    "max_number": 100,
-    "first_player": "p_001"
-})
-
-# 5. 检查 Renderer 发出的客户端事件
-client_events = harness.get_client_events()
-assert any(e.event_type == "your_turn" for e in client_events)
-
-# 6. 模拟用户程序发送事件（经 Renderer 预处理）
-await harness.send_client_event("action", {"action": "guess", "guess_number": 50})
-
-# 7. 检查 Renderer 是否向服务器发送了 game_event
-server_events = harness.get_server_events()
-assert any(e.event_type == "guess" for e in server_events)
-
-# 8. 清理
-await harness.cleanup()
-```
-
-**关键设计**：
-- 创建一个 `MockCore` 对象模拟 `AgentClientCore`，注入到 Renderer
-- 拦截 `emit_client_event` 和 `send_game_event` 回调，记录到事件列表
-- 提供 `push_*` 方法模拟服务器下行消息
-- 提供 `get_client_events()` / `get_server_events()` 检查 Renderer 行为
-
-### 3.3 MockSession - 完整游戏流程模拟
-
-模拟 `GameSession` 的完整生命周期，提供 WebSocket 端点供真实客户端连接。
-
-**核心设计**：
-
-```python
-class MockSession:
-    """模拟 GameSession，提供 WebSocket 端点"""
-
-    def __init__(self, game_factory, config: Dict[str, Any]):
-        self.game: GameInterface = game_factory("test-game-001")
-        self.state_sync = MockStateSync("test-game-001")
-        self.connections: Dict[str, WebSocket] = {}
-        self.players: List[MockPlayer] = []
-        self.event_recorder = EventRecorder()
-        self.status: str = "waiting"
-
-    async def start(self) -> None:
-        """启动会话（注册回调 + 初始化游戏）"""
-
-    async def add_player(self, player_id: str, nickname: str) -> bool:
-        """添加玩家（通过 system_event）"""
-
-    async def start_game(self) -> Dict[str, Any]:
-        """开始游戏"""
-
-    async def handle_ws_message(self, player_id: str, message: Dict) -> None:
-        """处理 WebSocket 消息"""
-
-    async def broadcast_state(self, is_full: bool) -> None:
-        """广播状态更新"""
-```
-
-**MockStateSync**：复用 `jsonpatch` 库的增量计算逻辑，生成与真实后端一致的 `state_full` / `state_delta` / `validation_request` 消息。不依赖 `backend` 的 Pydantic 消息模型，而是自行生成等价的 dict 结构。
-
-### 3.4 Mock 服务器 - HTTP + WebSocket
-
-一个轻量级 FastAPI 服务，提供：
-
-**WebSocket 端点**：
-
-| 端点 | 说明 |
-|------|------|
-| `ws://localhost:{port}/ws/player/{game_id}` | 模拟玩家连接（无需 JWT） |
-| `ws://localhost:{port}/ws/agent/{game_id}` | 模拟 Agent 连接（无需 API Key） |
-
-**REST API 端点**：
-
-| 方法 | 路径 | 说明 |
-|------|------|------|
-| `GET` | `/api/status` | 获取当前游戏状态、玩家列表、事件统计 |
-| `POST` | `/api/game/create` | 创建游戏（自动加载 game module） |
-| `POST` | `/api/game/start` | 开始游戏 |
-| `POST` | `/api/game/destroy` | 销毁游戏 |
-| `POST` | `/api/player/add` | 手动添加模拟玩家 |
-| `POST` | `/api/player/remove` | 移除玩家 |
-| `POST` | `/api/event/game` | 以指定玩家身份发送 game_event |
-| `POST` | `/api/event/system` | 发送 system_event |
-| `GET` | `/api/events` | 获取事件日志（支持分页和过滤） |
-| `GET` | `/api/state` | 获取当前完整状态 |
-| `GET` | `/api/state/history` | 获取状态变化历史 |
-
-**WebSocket 消息协议**：与真实后端完全兼容，使用相同的消息格式（`state_full`、`state_delta`、`game_event`、`system_event`、`ping`/`pong`、`error`），确保 `aiga-client` 可以直接连接。
-
-**认证简化**：
-- WebSocket 连接不验证 JWT 或 API Key
-- 通过查询参数 `?nickname=xxx` 设置玩家昵称
-- 自动分配 `player_id`（使用 `p_` 或 `a_` 前缀）
-
-### 3.5 Web 调试面板
-
-内嵌在 Mock 服务器中的单页 HTML 应用（无前端构建依赖，使用内联 JS/CSS），提供以下功能：
-
-**面板布局**：
+### 3.1 目录结构
 
 ```
-┌────────────────────────────────────────────────────────────────┐
-│  aiga-devtools - {game_type} 调试面板                    [设置] │
-├──────────────────────┬─────────────────────────────────────────┤
-│                      │                                         │
-│  游戏状态 (JSON)      │  事件日志（实时滚动）                    │
-│  ┌──────────────────┐│  ┌─────────────────────────────────────┐│
-│  │ {                ││  │ 12:00:01 [STATE] full sync v1       ││
-│  │   "status": ...  ││  │ 12:00:02 [SYSTEM] add_player p_001 ││
-│  │   "players": ... ││  │ 12:00:03 [SYSTEM] add_player p_002 ││
-│  │   "rounds": ...  ││  │ 12:00:05 [SYSTEM] start_game       ││
-│  │ }                ││  │ 12:00:06 [STATE] full sync v2       ││
-│  └──────────────────┘│  │ 12:00:10 [GAME] guess -> p_001     ││
-│                      │  │ 12:00:11 [GAME] guess_result <- *   ││
-│  玩家列表             │  └─────────────────────────────────────┘│
-│  ┌──────────────────┐│                                         │
-│  │ p_001 Alice  🟢  ││  操作面板                                │
-│  │ p_002 Bob    🟢  ││  ┌─────────────────────────────────────┐│
-│  └──────────────────┘│  │ 身份: [p_001 ▼]                     ││
-│                      │  │ 事件类型: [guess        ]            ││
-│  快捷操作             │  │ 数据:                                ││
-│  ┌──────────────────┐│  │ { "guess_number": 50 }              ││
-│  │ [添加玩家]        ││  │                                     ││
-│  │ [开始游戏]        ││  │ [发送 game_event] [发送 system_event]││
-│  │ [强制结束]        ││  └─────────────────────────────────────┘│
-│  │ [重置游戏]        ││                                         │
-│  └──────────────────┘│                                         │
-├──────────────────────┴─────────────────────────────────────────┤
-│  状态版本: v5  |  同步次数: 12  |  玩家数: 2/2  |  状态: playing │
-└────────────────────────────────────────────────────────────────┘
-```
-
-**功能清单**：
-
-| 功能 | 说明 |
-|------|------|
-| **状态实时展示** | JSON 树形展示当前游戏状态，状态变化时高亮差异 |
-| **事件日志** | 按时间顺序展示所有事件，支持按类别过滤（STATE / GAME / SYSTEM） |
-| **玩家管理** | 添加/移除模拟玩家，查看玩家在线状态 |
-| **手动操作** | 选择玩家身份，手动发送 game_event 或 system_event |
-| **快捷按钮** | 常用操作一键执行（添加玩家、开始游戏、强制结束、重置） |
-| **状态历史** | 查看状态变化历史，支持回放 |
-
-**技术实现**：
-- 使用 FastAPI 的 `HTMLResponse` 直接返回内联 HTML
-- 前端使用原生 JS + CSS（无框架依赖），通过 WebSocket 实时接收事件
-- JSON 展示使用简单的 `<pre>` + 语法高亮
-- Web 面板连接一个专用的 WebSocket 端点 `ws://localhost:{port}/ws/panel` 接收实时推送
-
----
-
-## 四、CLI 设计
-
-### 4.1 命令格式
-
-```bash
-# 启动 Mock 服务器（在游戏模块目录下运行）
-aiga-devtools serve [OPTIONS]
-
-# 运行单元测试（headless 模式，不启动服务器）
-aiga-devtools test [OPTIONS]
-```
-
-### 4.2 serve 命令
-
-```bash
-aiga-devtools serve \
-  --module ./server.py \          # 游戏模块路径（默认: 当前目录下的 server.py）
-  --factory game_factory \        # 工厂函数名（默认: game_factory）
-  --config ./game.json \          # 配置文件路径（默认: 当前目录下的 game.json）
-  --renderer ./renderer/ \        # Renderer 模块路径（可选）
-  --port 9000 \                   # 服务端口（默认: 9000）
-  --auto-create \                 # 启动时自动创建一局游戏（默认: 开启）
-  --auto-players 2 \              # 自动添加的模拟玩家数量（默认: 0）
-  --auto-start                    # 自动开始游戏（需配合 --auto-players）
-```
-
-**启动流程**：
-
-```
-1. 解析命令行参数
-2. 动态加载游戏模块（importlib）
-3. 读取 game.json 获取默认配置
-4. 创建 MockSession
-5. 启动 FastAPI 服务器
-6. 如果 --auto-create：自动创建游戏
-7. 如果 --auto-players：自动添加模拟玩家
-8. 如果 --auto-start：自动开始游戏
-9. 打印访问地址：
-   - Web 面板: http://localhost:9000
-   - WebSocket: ws://localhost:9000/ws/player/test-game-001
-   - API: http://localhost:9000/api/status
-```
-
-**输出示例**：
-
-```
-╔════════════════════════════════════════════════╗
-║          aiga-devtools v1.0.0                  ║
-║          Game Module Test Server               ║
-╚════════════════════════════════════════════════╝
-
-  Game Module : guess-number (v1.0.11)
-  Factory     : game_factory
-  Config      : game.json (6 config items)
-
-  Game created: test-game-001
-  Player added: p_001 (MockPlayer-1)
-  Player added: p_002 (MockPlayer-2)
-
-  ┌─────────────────────────────────────────────┐
-  │  Web Panel : http://localhost:9000           │
-  │  WS Player : ws://localhost:9000/ws/player/  │
-  │  WS Agent  : ws://localhost:9000/ws/agent/   │
-  │  REST API  : http://localhost:9000/api/      │
-  └─────────────────────────────────────────────┘
-
-  Press Ctrl+C to stop
-```
-
-### 4.3 test 命令
-
-```bash
-aiga-devtools test \
-  --module ./server.py \          # 游戏模块路径
-  --factory game_factory \        # 工厂函数名
-  --config ./game.json \          # 配置文件路径
-  --renderer ./renderer/ \        # Renderer 模块路径（可选）
-  --scenario basic                # 测试场景名（默认: basic）
-```
-
-**内置测试场景**：
-
-| 场景 | 说明 |
-|------|------|
-| `basic` | 基础流程：创建 -> 配置 -> 初始化 -> 添加玩家 -> 开始 -> 验证状态 |
-| `lifecycle` | 生命周期：完整的 setup -> initialize -> start -> play -> end 流程 |
-| `disconnect` | 断线测试：玩家断线后游戏的响应 |
-| `config-validation` | 配置验证：各种合法/非法配置的 setup 测试 |
-| `state-consistency` | 状态一致性：验证 get_state 在各阶段返回正确状态 |
-| `all` | 运行所有内置场景 |
-
-**输出示例**：
-
-```
-aiga-devtools test v1.0.0
-
-Running test scenarios for: guess-number
-
-  [basic]
-    ✓ setup with default config
-    ✓ initialize returns True
-    ✓ add_player returns success
-    ✓ is_full after max players
-    ✓ start_game transitions to playing
-    ✓ get_state returns valid state
-
-  [lifecycle]
-    ✓ complete game flow from start to end
-    ✓ state transitions: waiting -> playing -> finished
-    ✓ winner correctly determined
-
-  [disconnect]
-    ✓ player_disconnect handled
-    ✓ game ends on disconnect
-
-  [config-validation]
-    ✓ valid config accepted
-    ✓ invalid config rejected with error dict
-
-  [state-consistency]
-    ✓ state matches after each event
-
-Results: 13 passed, 0 failed
-```
-
----
-
-## 五、项目结构
-
-```
-python-package/aiga-devtools/
-├── pyproject.toml                    # 包配置
-├── README.md                         # 使用说明
-├── src/aiga_devtools/
-│   ├── __init__.py                   # 包入口，导出核心类
-│   ├── __version__.py                # 版本信息
-│   ├── cli.py                        # CLI 入口（serve / test 命令）
-│   │
-│   ├── harness/                      # 测试驱动模块
+ai-game-arena/
+├── aiga-bricks/                          # Python 包
+│   ├── aiga_bricks/
 │   │   ├── __init__.py
-│   │   ├── game_harness.py           # GameHarness - 服务端逻辑测试
-│   │   ├── renderer_harness.py       # RendererHarness - Renderer 测试
-│   │   ├── event_recorder.py         # EventRecorder - 事件记录
-│   │   └── mock_core.py              # MockCore - 模拟 AgentClientCore
-│   │
-│   ├── server/                       # Mock 服务器模块
-│   │   ├── __init__.py
-│   │   ├── app.py                    # FastAPI 应用
-│   │   ├── mock_session.py           # MockSession - 模拟 GameSession
-│   │   ├── mock_state_sync.py        # MockStateSync - 模拟状态同步
-│   │   ├── ws_handler.py             # WebSocket 处理（player/agent/panel）
-│   │   ├── api_routes.py             # REST API 路由
-│   │   └── panel.py                  # Web 调试面板 HTML 生成
-│   │
-│   ├── loader/                       # 模块加载
-│   │   ├── __init__.py
-│   │   └── module_loader.py          # 动态加载游戏模块和 Renderer
-│   │
-│   ├── scenarios/                    # 内置测试场景
-│   │   ├── __init__.py
-│   │   ├── base.py                   # 场景基类
-│   │   ├── basic.py                  # 基础测试场景
-│   │   ├── lifecycle.py              # 生命周期测试
-│   │   ├── disconnect.py             # 断线测试
-│   │   ├── config_validation.py      # 配置验证测试
-│   │   └── state_consistency.py      # 状态一致性测试
-│   │
-│   └── utils/                        # 工具函数
-│       ├── __init__.py
-│       ├── config_parser.py          # 解析 game.json 提取默认配置值
-│       └── message_factory.py        # 生成 WS 消息（与后端格式兼容）
+│   │   ├── game_interface.py             # GameInterface 基类
+│   │   └── devtools/                     # DevTools 子包
+│   │       ├── __init__.py
+│   │       ├── cli.py                    # 命令行入口
+│   │       ├── server.py                 # FastAPI 服务器
+│   │       ├── loader.py                 # 游戏模块加载器
+│   │       ├── state_store.py            # 状态管理
+│   │       ├── renderer_runner.py        # Renderer 运行器
+│   │       ├── server_runner.py          # Server Logic 运行器
+│   │       └── websocket_handler.py      # WS 连接管理
+│   └── setup.py
 │
-└── tests/                            # aiga-devtools 自身的测试
-    ├── test_game_harness.py
-    ├── test_renderer_harness.py
-    ├── test_mock_session.py
-    └── test_event_recorder.py
+├── frontend-devtool/                     # DevTool 前端 (Vue 3)
+│   ├── package.json
+│   ├── vite.config.ts
+│   ├── tsconfig.json
+│   ├── index.html
+│   └── src/
+│       ├── main.ts                       # 入口文件
+│       ├── App.vue                       # 根组件
+│       ├── stores/
+│       │   ├── state.ts                  # 游戏状态存储
+│       │   ├── events.ts                 # 事件流存储
+│       │   └── logs.ts                   # 日志存储
+│       ├── components/
+│       │   ├── StateViewer.vue           # 状态查看器
+│       │   ├── EventTracer.vue           # 事件追踪器
+│       │   ├── LogPanel.vue              # 日志面板
+│       │   ├── VisualizerContainer.vue   # Visualizer 容器
+│       │   ├── ControlPanel.vue          # 控制面板
+│       │   └── ConfigEditor.vue          # 配置编辑器
+│       ├── composables/
+│       │   ├── useWebSocket.ts           # WS 连接
+│       │   ├── useHotReload.ts           # 热重载
+│       │   └── useStateSnapshot.ts       # 状态快照
+│       └── types/
+│           └── index.ts
+│
+└── docs/
+    └── devtools-design.md                # 本文档
+```
+
+### 3.2 核心流程设计
+
+#### 3.2.1 启动流程
+
+```
+用户执行: aiga-devtools run /path/to/game-module --load-js=true
+                    │
+                    ▼
+            ┌───────────────┐
+            │  解析参数      │
+            │  - game_path  │
+            │  - load_js    │
+            │  - port       │
+            └───────┬───────┘
+                    │
+                    ▼
+            ┌───────────────┐
+            │  读取 game.json│
+            │  解析配置结构   │
+            │  获取文件清单   │
+            └───────┬───────┘
+                    │
+                    ▼
+            ┌───────────────┐
+            │  加载游戏模块  │
+            │  - Server Logic│
+            │  - Renderer    │
+            └───────┬───────┘
+                    │
+                    ▼
+            ┌───────────────┐
+            │  初始化组件    │
+            │  - StateStore  │
+            │  - ServerRunner│
+            │  - RendererRunner│
+            └───────┬───────┘
+                    │
+                    ▼
+            ┌───────────────┐
+            │  启动 FastAPI  │
+            │  - HTTP 服务   │
+            │  - WebSocket   │
+            │  - 静态文件    │
+            └───────┬───────┘
+                    │
+                    ▼
+            ┌───────────────┐
+            │  打开浏览器    │
+            │  (可选)        │
+            └───────────────┘
+```
+
+#### 3.2.2 请求处理流程
+
+**场景 1: --load-js=true (生产模式调试)**
+
+```
+浏览器访问 /
+    │
+    ▼
+┌─────────────────┐
+│ 返回 devtool    │
+│ 静态 HTML       │
+└────────┬────────┘
+         │
+         ▼
+浏览器加载 devtool.js
+    │
+    ▼
+devtool 初始化
+    │
+    ▼
+连接 WebSocket /ws/
+    │
+    ▼
+请求加载 Visualizer
+    │
+    ▼
+请求 /files/visualizer.js
+    │
+    ▼
+在指定 div 内执行 visualizer.js
+    │
+    ▼
+调用 window.createVisualizer()
+    │
+    ▼
+Visualizer 与 devtool 通信
+```
+
+**场景 2: --load-js=false (HMR 开发模式)**
+
+```
+用户执行: npm run dev (vite)
+    │
+    ▼
+Vite 启动开发服务器
+    │
+    ▼
+访问入口文件 (main.ts)
+    │
+    ▼
+入口文件:
+1. 下载 /files/devtool.js
+2. 创建 Visualizer 容器
+3. 初始化 devtool
+4. 将 Vue app mount 到 devtool 容器
+    │
+    ▼
+devtool 接管页面
+连接 WebSocket
+开始调试
+```
+
+### 3.3 API 设计
+
+#### 3.3.1 HTTP 端点
+
+| 端点 | 方法 | 说明 |
+|------|------|------|
+| `/` | GET | 返回 DevTool 前端页面 |
+| `/files/{hash_name}` | GET | 获取静态文件 (Visualizer JS/CSS) |
+| `/api/state` | GET | 获取当前游戏状态 |
+| `/api/state` | POST | 设置游戏状态 (调试) |
+| `/api/config` | GET | 获取游戏配置 |
+| `/api/config` | POST | 更新游戏配置 |
+| `/api/events` | POST | 发送模拟事件 |
+| `/api/snapshot` | POST | 创建状态快照 |
+| `/api/snapshot/{id}` | GET | 恢复快照 |
+| `/api/reload` | POST | 热重载指定组件 |
+
+#### 3.3.2 WebSocket 协议
+
+**客户端 → 服务器消息:**
+
+```typescript
+// 订阅状态更新
+{ type: 'subscribe_state', payload: { interval?: number } }
+
+// 发送游戏事件
+{ type: 'game_event', payload: { player_id: string, event_type: string, data: any } }
+
+// 发送系统事件
+{ type: 'system_event', payload: { event_type: string, data: any } }
+
+// 请求重载
+{ type: 'reload', payload: { component: 'server' | 'renderer' | 'visualizer' } }
+
+// 创建快照
+{ type: 'snapshot', payload: { name: string } }
+```
+
+**服务器 → 客户端消息:**
+
+```typescript
+// 状态更新
+{ type: 'state_update', payload: { state: any, version: number, timestamp: number } }
+
+// 游戏事件
+{ type: 'game_event', payload: { event_type: string, data: any, timestamp: number } }
+
+// 日志输出
+{ type: 'log', payload: { level: 'info' | 'warn' | 'error', message: string, source: string } }
+
+// 热重载通知
+{ type: 'hot_reload', payload: { component: string, success: boolean } }
+
+// 错误通知
+{ type: 'error', payload: { message: string, stack?: string } }
 ```
 
 ---
 
-## 六、依赖关系
+## 四、关键技术决策
 
-### 6.1 运行时依赖
+### 4.1 为什么选择 FastAPI 作为 DevServer?
 
-```toml
-[project]
-dependencies = [
-    "aiga-bricks",              # GameInterface 定义（本项目内的包）
-    "fastapi>=0.100.0",         # HTTP + WebSocket 服务器
-    "uvicorn>=0.20.0",          # ASGI 服务器
-    "jsonpatch>=1.33",          # JSON Patch 增量计算
-    "click>=8.0",               # CLI 框架
-]
+| 优势 | 说明 |
+|------|------|
+| 异步支持 | 原生支持 async/await，适合 WebSocket |
+| 自动文档 | 自动生成 OpenAPI 文档，方便调试 |
+| 静态文件 | 内置 StaticFiles 支持 |
+| 热重载 | 开发模式下自动重载 |
+| 与后端一致 | 与 AIGA 后端技术栈统一 |
+
+### 4.2 两种 Visualizer 加载模式对比
+
+| 特性 | --load-js=true (生产模式) | --load-js=false (HMR模式) |
+|------|---------------------------|---------------------------|
+| 适用场景 | 测试打包后的 Visualizer | 开发中实时预览 |
+| Visualizer 来源 | game.json 配置的打包文件 | Vite 开发服务器 |
+| 热重载 | 需手动刷新 | 自动 HMR |
+| 调试信息 | 完整 | 完整 |
+| 使用方式 | `aiga-devtools run ./game --load-js` | `npm run dev` |
+
+### 4.3 Renderer 与 Server Logic 的通信方式
+
+```
+┌─────────────────┐         ┌─────────────────┐
+│  Server Logic   │◄───────►│  State Store    │
+│  (GameInterface)│  更新状态 │  (共享内存)      │
+└─────────────────┘         └────────┬────────┘
+                                     │
+                                     │ 读取状态
+                                     ▼
+                            ┌─────────────────┐
+                            │    Renderer     │
+                            │  (状态过滤/渲染) │
+                            └─────────────────┘
 ```
 
-### 6.2 可选依赖
-
-```toml
-[project.optional-dependencies]
-renderer = [
-    "aiga-client",              # 测试 Renderer 时需要 RendererBase
-]
-```
-
-### 6.3 不依赖
-
-- `backend/` 的任何代码
-- 数据库 (aiosqlite)
-- JWT / 认证模块
-- Pydantic（消息格式使用简单 dict 构造）
+- **State Store** 使用 Python 的 `multiprocessing.Manager` 或 `asyncio.Queue`
+- Server Logic 更新状态后，Renderer 自动获取并处理
+- DevTool 通过 WebSocket 将状态推送到前端
 
 ---
 
-## 七、关键实现细节
+## 五、开发计划
 
-### 7.1 模块动态加载
+### 5.1 阶段划分
 
-```python
-# loader/module_loader.py
+#### 阶段 1: 基础框架 (Week 1)
+- [ ] 创建 `aiga_bricks.devtools` 子包结构
+- [ ] 实现 DevServer (FastAPI + WebSocket)
+- [ ] 实现游戏模块加载器 (ModuleLoader)
+- [ ] 实现基础 StateStore
 
-import importlib.util
-import sys
+#### 阶段 2: 核心功能 (Week 2)
+- [ ] 实现 ServerRunner (运行 GameInterface)
+- [ ] 实现 RendererRunner (运行 Renderer)
+- [ ] 实现静态文件服务 (/files/)
+- [ ] 实现 WebSocket 状态同步
 
-def load_game_module(module_path: str, factory_name: str = "game_factory"):
-    """
-    从文件路径动态加载游戏模块
+#### 阶段 3: DevTool 前端 (Week 3)
+- [ ] 创建 `frontend-devtool` Vue 项目
+- [ ] 实现 StateViewer 组件
+- [ ] 实现 EventTracer 组件
+- [ ] 实现 LogPanel 组件
+- [ ] 实现 VisualizerContainer 组件
 
-    Args:
-        module_path: Python 文件路径（如 ./server.py）
-        factory_name: 工厂函数名
+#### 阶段 4: 高级功能 (Week 4)
+- [ ] 实现热重载 (文件监听)
+- [ ] 实现状态快照/恢复
+- [ ] 实现配置编辑器
+- [ ] 实现控制面板 (开始/暂停/重置)
 
-    Returns:
-        Callable: game_factory 函数
-    """
-    spec = importlib.util.spec_from_file_location("game_module", module_path)
-    module = importlib.util.module_from_spec(spec)
-    sys.modules["game_module"] = module
-    spec.loader.exec_module(module)
+#### 阶段 5: 集成与优化 (Week 5)
+- [ ] 支持 --load-js 两种模式
+- [ ] 完善错误处理
+- [ ] 编写使用文档
+- [ ] 集成测试
 
-    factory = getattr(module, factory_name, None)
-    if not factory or not callable(factory):
-        raise ValueError(f"Module does not export callable '{factory_name}'")
+### 5.2 依赖关系
 
-    return factory
 ```
-
-### 7.2 game.json 配置解析
-
-devtools 需要从 `game.json` 中提取默认配置值，将嵌套的配置格式定义转换为扁平的配置字典：
-
-```python
-# utils/config_parser.py
-
-def extract_default_config(game_json: Dict[str, Any]) -> Dict[str, Any]:
-    """
-    从 game.json 的 config 定义中提取默认值
-
-    处理嵌套 group 结构，保持原始嵌套层级。
-
-    输入示例:
-        {
-            "random_range": {
-                "type": "group",
-                "values": {
-                    "min": {"type": "int", "default": 1},
-                    "max": {"type": "int", "default": 100}
-                }
-            },
-            "total_rounds": {"type": "int", "default": 3}
-        }
-
-    输出示例:
-        {
-            "random_range": {"min": 1, "max": 100},
-            "total_rounds": 3
-        }
-    """
-```
-
-### 7.3 消息格式兼容
-
-`message_factory.py` 生成与真实后端完全兼容的消息 dict，确保 `aiga-client` 可以无修改连接：
-
-```python
-# utils/message_factory.py
-
-def create_state_full(game_id: str, state: dict, version: int) -> dict:
-    return {
-        "type": "state_full",
-        "payload": {"game_id": game_id, "state": state, "version": version}
-    }
-
-def create_state_delta(game_id: str, patch: list, version: int) -> dict:
-    return {
-        "type": "state_delta",
-        "payload": {"game_id": game_id, "patch": patch, "version": version}
-    }
-
-def create_game_event(game_id: str, event_type: str, data: dict) -> dict:
-    return {
-        "type": "game_event",
-        "payload": {
-            "game_id": game_id,
-            "event_type": event_type,
-            "data": data,
-            "timestamp": datetime.now(timezone.utc).isoformat()
-        }
-    }
-
-def create_system_event(event_type: str, data: dict) -> dict:
-    return {
-        "type": "system_event",
-        "payload": {
-            "event_type": event_type,
-            "data": data,
-            "timestamp": datetime.now(timezone.utc).isoformat()
-        }
-    }
-
-def create_error(code: str, message: str) -> dict:
-    return {
-        "type": "error",
-        "payload": {"code": code, "message": message}
-    }
-```
-
-### 7.4 WebSocket 连接认证简化
-
-Mock 服务器对 WebSocket 连接不做任何认证，但保持 URL 路径兼容：
-
-```python
-# server/ws_handler.py
-
-@app.websocket("/ws/player/{game_id}")
-async def ws_player(websocket: WebSocket, game_id: str):
-    await websocket.accept()
-    nickname = websocket.query_params.get("nickname", f"Player-{next_id}")
-    player_id = generate_player_id("p_")
-    # ... 直接进入消息循环，无需 JWT
-
-@app.websocket("/ws/agent/{game_id}")
-async def ws_agent(websocket: WebSocket, game_id: str):
-    await websocket.accept()
-    nickname = websocket.query_params.get("nickname", f"Agent-{next_id}")
-    player_id = generate_player_id("a_")
-    # ... 直接进入消息循环，无需 API Key
-```
-
-对于 `aiga-client` 连接，使用 subprotocol 传递的 API Key 会被接受但不验证。
-
-### 7.5 GameHarness 回调注册
-
-GameHarness 的核心在于注册 mock 回调，拦截 GameInterface 的所有输出：
-
-```python
-# harness/game_harness.py
-
-class GameHarness:
-    def __init__(self, factory):
-        self._factory = factory
-        self._game: Optional[GameInterface] = None
-        self._recorder = EventRecorder()
-        self._state_versions: List[Dict] = []
-        self._version = 0
-
-    def setup(self, config: dict) -> Optional[dict]:
-        game_id = "harness-test-001"
-        self._game = self._factory(game_id)
-        return self._game.setup(config)
-
-    async def initialize(self) -> bool:
-        # 注册回调
-        self._game.on_state_changed = self._on_state_changed
-        self._game.send_game_event = self._on_send_game_event
-        self._game.on_remove_player = self._on_remove_player
-        return await self._game.initialize()
-
-    async def _on_state_changed(self, is_full: bool) -> None:
-        state = self._game.get_state()
-        self._version += 1
-        self._recorder.record_state_change(is_full, state, self._version)
-
-    async def _on_send_game_event(self, player_id: str, event_type: str, data: dict) -> None:
-        self._recorder.record_game_event(player_id, event_type, data)
-
-    async def _on_remove_player(self, player_id: str) -> None:
-        self._recorder.record_player_removed(player_id)
-```
-
-### 7.6 RendererHarness 双总线模拟
-
-RendererHarness 需要模拟 `AgentClientCore` 的接口，为 Renderer 提供完整的运行环境：
-
-```python
-# harness/mock_core.py
-
-class MockCore:
-    """模拟 AgentClientCore，为 Renderer 提供运行环境"""
-
-    def __init__(self, player_id: str, game_type: str = "test"):
-        self._player_id = player_id
-        self._game_type = game_type
-        self._state: Optional[dict] = None
-
-    @property
-    def player_id(self) -> str:
-        return self._player_id
-
-    @property
-    def game_type(self) -> str:
-        return self._game_type
-
-    @property
-    def state(self) -> Optional[dict]:
-        return self._state
-```
-
-```python
-# harness/renderer_harness.py
-
-class RendererHarness:
-    def __init__(self, renderer_class):
-        self._renderer_class = renderer_class
-        self._renderer = None
-        self._mock_core = None
-        self._client_events: List[EventRecord] = []
-        self._server_events: List[EventRecord] = []
-
-    async def initialize(self, player_id: str, game_type: str = "test"):
-        self._mock_core = MockCore(player_id, game_type)
-        self._renderer = self._renderer_class(self._mock_core)
-
-        # 注入回调
-        self._renderer.set_server_bus_handlers(
-            emit_client_event=self._capture_client_event,
-            send_game_event=self._capture_server_event,
-        )
-
-        await self._renderer.initialize()
-
-    async def _capture_client_event(self, event_type: str, data: dict):
-        self._client_events.append(EventRecord(event_type=event_type, data=data))
-
-    async def _capture_server_event(self, event_type: str, data: dict):
-        self._server_events.append(EventRecord(event_type=event_type, data=data))
+devtools/
+├── cli.py              # 独立
+├── server.py           # 依赖: loader, state_store, ws_handler
+├── loader.py           # 依赖: 无 (使用 importlib)
+├── state_store.py      # 依赖: 无
+├── renderer_runner.py  # 依赖: state_store
+├── server_runner.py    # 依赖: state_store
+└── websocket_handler.py # 依赖: state_store, renderer_runner, server_runner
 ```
 
 ---
 
-## 八、开发计划
+## 六、使用示例
 
-### 8.1 里程碑
-
-| 阶段 | 内容 | 预估工作量 |
-|------|------|-----------|
-| **M1: 核心框架** | 项目骨架 + GameHarness + EventRecorder + CLI 基础 | 中 |
-| **M2: Mock 服务器** | MockSession + WebSocket 端点 + REST API + 消息兼容 | 大 |
-| **M3: Web 面板** | 内嵌 HTML 面板（状态展示 + 事件日志 + 操作面板） | 中 |
-| **M4: Renderer 测试** | RendererHarness + MockCore | 小 |
-| **M5: 内置场景** | 5 个内置测试场景 + test 命令 | 小 |
-| **M6: 文档与打磨** | README + CLI 帮助 + 使用示例 | 小 |
-
-### 8.2 实现优先级
-
-```
-M1 (核心框架)
- │
- ├──► M2 (Mock 服务器) ──► M3 (Web 面板)
- │
- ├──► M4 (Renderer 测试)
- │
- └──► M5 (内置场景) ──► M6 (文档)
-```
-
-M1 是基础，M2/M4/M5 可以并行开发，M3 依赖 M2 完成。
-
-### 8.3 各里程碑产出文件
-
-**M1: 核心框架**
-- `pyproject.toml`
-- `src/aiga_devtools/__init__.py`
-- `src/aiga_devtools/__version__.py`
-- `src/aiga_devtools/cli.py`（仅 serve 命令骨架）
-- `src/aiga_devtools/harness/game_harness.py`
-- `src/aiga_devtools/harness/event_recorder.py`
-- `src/aiga_devtools/loader/module_loader.py`
-- `src/aiga_devtools/utils/config_parser.py`
-- `src/aiga_devtools/utils/message_factory.py`
-
-**M2: Mock 服务器**
-- `src/aiga_devtools/server/app.py`
-- `src/aiga_devtools/server/mock_session.py`
-- `src/aiga_devtools/server/mock_state_sync.py`
-- `src/aiga_devtools/server/ws_handler.py`
-- `src/aiga_devtools/server/api_routes.py`
-
-**M3: Web 面板**
-- `src/aiga_devtools/server/panel.py`
-
-**M4: Renderer 测试**
-- `src/aiga_devtools/harness/renderer_harness.py`
-- `src/aiga_devtools/harness/mock_core.py`
-
-**M5: 内置场景**
-- `src/aiga_devtools/scenarios/base.py`
-- `src/aiga_devtools/scenarios/basic.py`
-- `src/aiga_devtools/scenarios/lifecycle.py`
-- `src/aiga_devtools/scenarios/disconnect.py`
-- `src/aiga_devtools/scenarios/config_validation.py`
-- `src/aiga_devtools/scenarios/state_consistency.py`
-- `cli.py` 完善 test 命令
-
----
-
-## 九、使用场景示例
-
-### 9.1 场景 A：开发新游戏的服务端逻辑
+### 6.1 安装
 
 ```bash
-# 在游戏模块目录下
-cd build-module/my-new-game/
+# 安装 aiga-bricks (包含 devtools)
+pip install aiga-bricks
 
-# 启动 Mock 服务器，自动加载 server.py 并创建游戏
-aiga-devtools serve --auto-players 2
-
-# 打开 Web 面板
-# http://localhost:9000
-
-# 在面板中：
-# 1. 点击 "开始游戏"
-# 2. 选择 p_001 身份，发送 game_event
-# 3. 观察状态变化和事件日志
-# 4. 验证游戏逻辑是否正确
+# 或者从源码安装
+cd aiga-bricks
+pip install -e ".[devtools]"
 ```
 
-### 9.2 场景 B：用 aiga-client 连接测试
+### 6.2 启动调试服务器
 
 ```bash
-# 终端 1: 启动 Mock 服务器
-aiga-devtools serve --auto-create --port 9000
+# 方式 1: 调试打包后的 Visualizer (生产模式)
+aiga-devtools run ./guess-number --load-js --port 8080
 
-# 终端 2: 运行 AI 客户端
-python my_ai_agent.py \
-  --ws-url ws://localhost:9000 \
-  --api-key fake-key \
-  --game-id test-game-001
+# 方式 2: 与 Vite HMR 配合使用 (开发模式)
+aiga-devtools run ./guess-number --port 8080
+# 然后在另一个终端:
+cd guess-number-visualizer
+npm run dev
 ```
 
-### 9.3 场景 C：CI 中运行自动化测试
+### 6.3 DevTool 界面功能
 
-```bash
-# 运行所有内置测试场景
-aiga-devtools test --module ./server.py --scenario all
-
-# 在 CI 中检查退出码
-echo $?  # 0 = 全部通过, 1 = 有失败
 ```
-
-### 9.4 场景 D：测试 Renderer
-
-```python
-# test_renderer.py
-import asyncio
-from aiga_devtools import RendererHarness
-
-async def test_renderer():
-    harness = RendererHarness.from_module("./renderer/")
-    await harness.initialize(player_id="p_001")
-
-    # 模拟初始状态
-    await harness.push_state_update(True, {
-        "status": "playing",
-        "players": [{"id": "p_001", "nickname": "Alice", "wins": 0}],
-        "current_round": 1,
-        "rounds": [{"round_number": 1, "current_player": "p_001"}]
-    }, version=1)
-
-    # 检查 Renderer 是否发出了 state_update 事件
-    events = harness.get_client_events()
-    assert len(events) > 0
-    assert events[0].event_type == "state_update"
-
-    await harness.cleanup()
-
-asyncio.run(test_renderer())
+┌─────────────────────────────────────────────────────────────┐
+│  AIGA DevTool - GuessNumber                                │
+├─────────────────┬───────────────────────────────────────────┤
+│                 │                                           │
+│  Control Panel  │         Visualizer Container              │
+│  ├─ Start Game  │                                           │
+│  ├─ Pause       │    ┌─────────────────────────────┐       │
+│  ├─ Reset       │    │                             │       │
+│  └─ Snapshot    │    │     (Game Visualizer)       │       │
+│                 │    │                             │       │
+│  State Viewer   │    └─────────────────────────────┘       │
+│  ├─ players     │                                           │
+│  ├─ config      │                                           │
+│  └─ rounds      │                                           │
+│                 │                                           │
+│  Event Tracer   │                                           │
+│  ├─ [10:23:12]  │                                           │
+│  ├─ [10:23:15]  │                                           │
+│  └─ [10:23:18]  │                                           │
+│                 │                                           │
+│  Log Panel      │                                           │
+│  ├─ [INFO] ...  │                                           │
+│  └─ [WARN] ...  │                                           │
+│                 │                                           │
+└─────────────────┴───────────────────────────────────────────┘
 ```
 
 ---
 
-## 十、风险与考量
+## 七、风险评估
 
-### 10.1 Mock 与真实后端的差异
-
-| 方面 | Mock 服务器 | 真实后端 | 风险 |
-|------|------------|---------|------|
-| 认证 | 无 | JWT + API Key | Mock 测试通过不代表认证环境下正常 |
-| 并发 | 单实例 | 多实例 | 并发竞态问题无法发现 |
-| 消息格式 | dict 构造 | Pydantic 验证 | 字段类型差异（如 datetime 序列化） |
-| 状态同步 | 简化实现 | 完整 StateSync | 极端场景下行为可能不一致 |
-
-**缓解措施**：
-- `message_factory.py` 中的消息格式严格对齐真实后端的 Pydantic 模型输出
-- 文档中明确标注 Mock 测试的局限性
-- 建议开发者在 Mock 测试通过后，再进行一次真实后端的集成测试
-
-### 10.2 Web 面板的复杂度控制
-
-Web 面板使用内联 HTML + 原生 JS 实现，避免引入前端构建依赖。如果功能需求增长，可以在后续版本中考虑引入轻量前端框架（如 Preact CDN 版本）。
-
-### 10.3 版本兼容性
-
-`aiga-devtools` 的消息格式需要与 `aiga-bricks` 和 `aiga-client` 保持兼容。当上游接口变更时，`aiga-devtools` 需要同步更新。建议在 CI 中增加兼容性检查。
+| 风险 | 可能性 | 影响 | 缓解措施 |
+|------|--------|------|----------|
+| 游戏模块加载失败 | 中 | 高 | 完善的错误提示，隔离加载过程 |
+| WebSocket 连接不稳定 | 低 | 中 | 实现自动重连机制 |
+| 状态同步延迟 | 中 | 中 | 使用本地状态缓存，乐观更新 |
+| 热重载状态丢失 | 中 | 低 | 自动创建快照，恢复后应用 |
+| 与后端版本不兼容 | 低 | 高 | 版本检查，明确兼容性说明 |
 
 ---
 
-*文档版本: 2026-04-15*
+## 八、附录
+
+### 8.1 相关文档
+
+- [aiga-bricks README](../bricks/README.md)
+- [Visualizer 设计指南](../cookbook/03-interface-design/visualizer.md)
+- [Renderer 设计指南](../cookbook/03-interface-design/renderer.md)
+- [游戏配置文件](../shared/game-config.md)
+
+### 8.2 术语表
+
+| 术语 | 说明 |
+|------|------|
+| **Visualizer** | 前端可视化组件，负责游戏 UI 渲染 |
+| **Renderer** | Python 渲染器，负责状态过滤和自然语言渲染 |
+| **Server Logic** | 游戏核心逻辑，实现 GameInterface |
+| **DevTool** | 开发调试工具前端界面 |
+| **DevServer** | 调试服务器，提供 API 和静态文件服务 |
+| **HMR** | Hot Module Replacement，热模块替换 |
+
+---
+
+*文档版本: 2026-04-17*
