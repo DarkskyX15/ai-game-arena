@@ -1,0 +1,67 @@
+/* DevTool CSS Variables - Developer Tools Theme */
+:root {
+  /* 颜色 - 主色调 (VS Code / Chrome DevTools 风格) */
+  --color-primary: #0084db;
+  --color-primary-hover: #2894dd;
+  --color-secondary: #126eac;
+  --color-secondary-hover: #147ec5;
+
+  /* 颜色 - 背景 (深灰色系) */
+  --color-bg-base: #1e1e1e;
+  --color-bg-panel: #252526;
+  --color-bg-container: #2d2d30;
+  --color-bg-card: #1e1e1e;
+  --color-bg-input: #3c3c3c;
+
+  /* 颜色 - 边框 */
+  --color-border-default: #3c3c3c;
+  --color-border-accent: #0c5c91;
+
+  /* 颜色 - 文字 */
+  --color-text-primary: #cccccc;
+  --color-text-secondary: #858585;
+  --color-text-muted: #6e6e6e;
+
+  /* 颜色 - 状态 (开发者工具风格) */
+  --color-info: #1d96ff;
+  --color-success: #28a321;
+  --color-warning: #ecdb3f;
+  --color-error: #e63e1c;
+
+  /* 长度 - 间距 */
+  --space-xs: 2px;
+  --space-sm: 4px;
+  --space-md: 8px;
+  --space-lg: 12px;
+  --space-xl: 20px;
+
+  /* 长度 - 圆角 */
+  --radius-sm: 2px;
+  --radius-md: 4px;
+  --radius-lg: 6px;
+
+  /* 字号 */
+  --font-size-xs: 11px;
+  --font-size-sm: 13px;
+  --font-size-md: 14px;
+  --font-size-lg: 16px;
+  --font-size-xl: 36px;
+
+  /* 字重 */
+  --font-weight-normal: 500;
+  --font-weight-bold: 600;
+
+  /* 动画 - 时长 */
+  --duration-fast: 0.15s;
+  --duration-normal: 0.25s;
+  --duration-slow: 0.3s;
+
+  /* 动画 - 缓动 */
+  --ease-default: ease;
+  --ease-smooth: cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+/* 主题切换时的颜色过渡 */
+* {
+  transition: background-color var(--duration-fast), border-color var(--duration-fast), color var(--duration-fast);
+}

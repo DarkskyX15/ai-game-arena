@@ -1,0 +1,50 @@
+/* DevTool Scrollbar Styles */
+/* 自定义滚动条样式 - 适配夜间/日间模式 */
+
+/* Webkit 浏览器滚动条 */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background-color: var(--color-bg-container);
+  border-radius: var(--radius-sm);
+}
+
+::-webkit-scrollbar-thumb {
+  background-color: var(--color-border-accent);
+  border-radius: var(--radius-sm);
+  border: 2px solid var(--color-bg-container);
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background-color: var(--color-secondary);
+}
+
+::-webkit-scrollbar-thumb:active {
+  background-color: var(--color-primary);
+}
+
+/* 水平滚动条 */
+::-webkit-scrollbar-corner {
+  background-color: var(--color-bg-container);
+}
+
+/* Firefox 滚动条 */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-border-accent) var(--color-bg-container);
+}
+
+/* 特定容器的滚动条优化 */
+.event-list-compact,
+.event-list,
+.event-list-small,
+.console-output,
+.state-json,
+.event-detail,
+.event-detail-panel {
+  /* 确保滚动条在容器内 */
+  scrollbar-width: thin;
+}
