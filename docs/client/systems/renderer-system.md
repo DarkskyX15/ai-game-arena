@@ -3,7 +3,7 @@
 > 游戏状态渲染器，负责将游戏状态转换为自然语言，处理游戏事件
 
 **相关源码**:
-- [`RendererBase`](../../../python-package/aiga-client/src/aiga_client/renderer/base.py) - Renderer 基类实现
+- [`RendererBase`](../../../python-package/aiga-bricks/aiga_bricks/renderer_base.py) - Renderer 基类实现（位于 aiga_bricks 包）
 - [`RendererLoader`](../../../python-package/aiga-client/src/aiga_client/core/renderer_loader.py) - Renderer 加载器实现
 
 ---
@@ -397,7 +397,7 @@ ExportRenderer = MyGameRenderer
 ### 6.3 Renderer 实现
 
 ```python
-from aiga_client.renderer.base import RendererBase
+from aiga_bricks import RendererBase
 
 class MyGameRenderer(RendererBase):
     async def initialize(self):

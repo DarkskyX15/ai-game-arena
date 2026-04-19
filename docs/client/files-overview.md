@@ -295,7 +295,7 @@ __license__ = "..."
 **导出内容**:
 ```python
 from aiga_client.core.client import AgentClientCore
-from aiga_client.renderer.base import RendererBase
+from aiga_bricks import RendererBase
 from aiga_client.exceptions import (
     AIGAClientError,
     ConnectionError,

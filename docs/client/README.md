@@ -185,7 +185,7 @@ if __name__ == "__main__":
 Renderer 负责将游戏状态渲染为自然语言描述，让 AI 能够理解游戏情况。
 
 ```python
-from aiga_client.renderer.base import RendererBase
+from aiga_bricks import RendererBase
 
 class MyGameRenderer(RendererBase):
     def render_state(self, state: dict) -> str:
