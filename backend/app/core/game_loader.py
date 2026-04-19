@@ -2,17 +2,17 @@
 游戏模块动态加载器
 
 负责从 games.json 注册表动态加载游戏模块。
-使用 importlib 实现运行时动态导入。
+使用 aiga_bricks.loader 实现运行时动态导入。
 """
 
 import json
 import logging
-import importlib
+from pathlib import Path
 from types import ModuleType
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Dict, Any, Optional, Callable, List
 
+from aiga_bricks.loader import ModuleLoader, get_game_factory, ModuleLoadError
 from app.core.game_manager import GameInterface, GameManager
 
 logger = logging.getLogger(__name__)
@@ -48,8 +48,8 @@ class GameLoader:
     
     负责：
     1. 从 games.json 加载游戏注册表
-    2. 使用 importlib 动态导入游戏模块
-    3. 从模块中获取 game_factory 工厂函数
+    2. 使用 ModuleLoader 动态导入游戏模块
+    3. 使用 get_game_factory 获取工厂函数
     4. 将游戏注册到 GameManager
     
     使用示例：
@@ -68,7 +68,9 @@ class GameLoader:
         self.registry_path: Path = registry_path
         self._registry: Dict[str, GameRegistryEntry] = {}
         self._factories: Dict[str, Callable[[str], GameInterface]] = {}
-        self._loaded_modules: Dict[str, ModuleType] = {}
+        
+        # 使用 ModuleLoader，base_path=None 表示不修改 sys.path
+        self._module_loader = ModuleLoader()
     
     def load_registry(self) -> None:
         """
@@ -120,7 +122,7 @@ class GameLoader:
         """
         动态加载游戏模块
         
-        使用 importlib 导入 app.games.{module} 模块
+        使用 ModuleLoader 导入 app.games.{module} 模块
         
         Args:
             game_type: 游戏类型唯一标识
@@ -128,10 +130,6 @@ class GameLoader:
         Returns:
             Optional[ModuleType]: 加载的模块，失败则返回None
         """
-        # 检查是否已加载
-        if game_type in self._loaded_modules:
-            return self._loaded_modules[game_type]
-        
         # 获取注册表条目
         entry = self._registry.get(game_type)
         if not entry:
@@ -141,12 +139,17 @@ class GameLoader:
         # 构建模块导入路径
         module_path = f"app.games.{entry.module}"
         
+        # 检查是否已加载，使用 get_module 获取
+        module = self._module_loader.get_module(module_path)
+        if module is not None:
+            return module
+        
+        # 使用 ModuleLoader 加载
         try:
-            module = importlib.import_module(module_path)
-            self._loaded_modules[game_type] = module
+            module = self._module_loader.load_module(module_path)
             logger.debug(f"Loaded module for {game_type}: {module_path}")
             return module
-        except ImportError as e:
+        except ModuleLoadError as e:
             logger.error(f"Failed to load module {module_path} for {game_type}: {e}")
             return None
         except Exception as e:
@@ -160,7 +163,7 @@ class GameLoader:
         """
         获取游戏工厂函数
         
-        从游戏模块中获取名为 'game_factory' 的工厂函数。
+        使用 aiga_bricks.loader.get_game_factory 获取工厂函数。
         工厂函数签名：game_factory(game_id: str) -> GameInterface
         
         Args:
@@ -178,17 +181,13 @@ class GameLoader:
         if not module:
             return None
         
-        # 获取工厂函数
-        factory = getattr(module, 'game_factory', None)
-        if not factory:
+        # 使用 aiga_bricks.loader.get_game_factory
+        factory = get_game_factory(module)
+        if factory is None:
             logger.error(
                 f"Module for {game_type} has no 'game_factory' function. "
                 f"Please add: def game_factory(game_id) -> GameInterface"
             )
-            return None
-        
-        if not callable(factory):
-            logger.error(f"'game_factory' in {game_type} module is not callable")
             return None
         
         self._factories[game_type] = factory
@@ -278,27 +277,41 @@ class GameLoader:
         """
         重新加载游戏模块（用于开发热重载）
         
+        使用 ModuleLoader 的 reload_module 方法。
+        
         Args:
             game_type: 游戏类型唯一标识
             
         Returns:
             bool: 是否成功重载
         """
-        if game_type not in self._loaded_modules:
-            logger.warning(f"Module {game_type} not loaded, cannot reload")
+        entry = self._registry.get(game_type)
+        if not entry:
+            logger.error(f"Game type not found in registry: {game_type}")
             return False
         
-        module = self._loaded_modules[game_type]
+        module_path = f"app.games.{entry.module}"
+        
+        # 检查是否通过 ModuleLoader 加载
+        if not self._module_loader.is_loaded(module_path):
+            logger.warning(f"Module {game_type} not loaded by ModuleLoader, cannot reload")
+            return False
         
         try:
-            importlib.reload(module)
+            # 使用 ModuleLoader 重载
+            self._module_loader.reload_module(module_path)
+            
             # 清除缓存的工厂函数
             if game_type in self._factories:
                 del self._factories[game_type]
+            
             logger.info(f"Reloaded module for {game_type}")
             return True
-        except Exception as e:
+        except ModuleLoadError as e:
             logger.error(f"Failed to reload module {game_type}: {e}")
+            return False
+        except Exception as e:
+            logger.error(f"Unexpected error reloading module {game_type}: {e}")
             return False
     
     def get_game_info(self, game_type: str) -> Optional[Dict[str, Any]]:
@@ -315,6 +328,8 @@ class GameLoader:
         if not entry:
             return None
         
+        module_path = f"app.games.{entry.module}"
+        
         return {
             "game_type": game_type,
             "name": entry.name,
@@ -322,7 +337,7 @@ class GameLoader:
             "version": entry.version,
             "module": entry.module,
             "config": entry.config,
-            "loaded": game_type in self._loaded_modules,
+            "loaded": self._module_loader.is_loaded(module_path),
             "factory_available": game_type in self._factories
         }
     
