@@ -11,10 +11,10 @@
 
       <!-- 四个方向的选项 -->
       <div class="pie-item top" :class="{ active: activeItem === 'top' }">
-        <span class="pie-label">切换至Renderer</span>
+        <span class="pie-label">重载开发服务器</span>
       </div>
       <div class="pie-item bottom" :class="{ active: activeItem === 'bottom' }">
-        <span class="pie-label">切换至Visualizer</span>
+        <span class="pie-label">切换左侧面板</span>
       </div>
       <div class="pie-item left" :class="{ active: activeItem === 'left' }">
         <span class="pie-label">展开右侧面板</span>
@@ -72,10 +72,12 @@ function onMouseUp(e: MouseEvent) {
 function executeAction() {
   switch (activeItem.value) {
     case 'top':
-      uiStore.switchPanel('renderer');
+      // TODO: 预留功能接口
+      onTopAction();
       break;
     case 'bottom':
-      uiStore.switchPanel('visualizer');
+      // 切换 Renderer/Visualizer
+      toggleContent();
       break;
     case 'left':
       uiStore.expandRight();
@@ -83,6 +85,21 @@ function executeAction() {
     case 'right':
       uiStore.expandLeft();
       break;
+  }
+}
+
+// 预留：top 方向功能接口
+function onTopAction() {
+  // 后续功能扩展使用
+  console.log('Top action triggered - reserved for future use');
+}
+
+// 切换 Renderer/Visualizer 内容
+function toggleContent() {
+  if (uiStore.activePanel === 'renderer') {
+    uiStore.switchPanel('visualizer');
+  } else {
+    uiStore.switchPanel('renderer');
   }
 }
 

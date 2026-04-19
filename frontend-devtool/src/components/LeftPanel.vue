@@ -53,12 +53,12 @@ const uiStore = useUIStore();
 
 .panel-slide-enter-from {
   opacity: 0;
-  transform: translateX(-20px);
+  transform: translateY(-20px);
 }
 
 .panel-slide-leave-to {
   opacity: 0;
-  transform: translateX(20px);
+  transform: translateY(20px);
 }
 
 .panel-slide-enter-to,
