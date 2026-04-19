@@ -10,7 +10,7 @@
 import copy
 from typing import Dict, Any, List, Optional
 
-from aiga_client.renderer.base import RendererBase
+from aiga_bricks import RendererBase
 
 
 class GuessNumberRenderer(RendererBase):
