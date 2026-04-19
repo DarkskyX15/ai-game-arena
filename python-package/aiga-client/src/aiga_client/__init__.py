@@ -62,8 +62,6 @@ from aiga_client.core import (
     FileManager,
 )
 
-from aiga_client.renderer import RendererBase
-
 from aiga_client.exceptions import (
     AIGAClientError,
     ConnectionError,
@@ -89,8 +87,6 @@ __all__ = [
     "EventBus",
     "RendererLoader",
     "FileManager",
-    # Renderer
-    "RendererBase",
     # 异常
     "AIGAClientError",
     "ConnectionError",

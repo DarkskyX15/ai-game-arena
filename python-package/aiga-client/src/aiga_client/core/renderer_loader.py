@@ -2,17 +2,18 @@
 Renderer 动态加载模块
 
 负责从服务器下载并动态加载 Renderer 模块
+使用 aiga_bricks.loader 实现模块加载
 """
 
 import sys
 import json
 import shutil
 import logging
-import importlib
 from datetime import datetime
 from pathlib import Path
 from typing import Dict, Any, Optional, Type
 
+from aiga_bricks.loader import ModuleLoader, get_export_renderer, ModuleLoadError
 from aiga_client.core.file_manager import FileManager
 from aiga_client.exceptions import RendererLoadError
 
@@ -26,7 +27,7 @@ class RendererLoader:
     职责：
     - 从服务器获取文件清单（/imports/{game_type}）
     - 下载 renderer 文件到本地缓存（按游戏分模块组织）
-    - 使用标准 import 机制加载模块
+    - 使用 ModuleLoader 加载模块（自动管理路径）
     - 版本检查和自动更新
     - 缓存管理
 
@@ -79,14 +80,8 @@ class RendererLoader:
         # 加载或创建 cache.json
         self._cache = self._load_cache()
 
-        # 将 renderer 目录加入 sys.path（用于标准 import）
-        self._setup_import_path()
-
-    def _setup_import_path(self) -> None:
-        """将 renderer 目录加入 sys.path，支持标准 import"""
-        renderer_path = str(self.renderer_dir.resolve())
-        if renderer_path not in sys.path:
-            sys.path.insert(0, renderer_path)
+        # 注意：不再手动将 renderer_dir 加入 sys.path
+        # 路径管理由 ModuleLoader 负责
 
     def _load_cache(self) -> Dict[str, Any]:
         """加载 cache.json，不存在则创建默认结构"""
@@ -138,8 +133,7 @@ class RendererLoader:
             # 4. 更新 cache.json
             self._update_cache(game_type, manifest)
 
-        # 5. 导入模块（使用标准 import）
-        # 使用归一化后的模块名（将连字符替换为下划线）
+        # 5. 使用 ModuleLoader 导入模块（自动管理路径）
         module_name = self._normalize_module_name(game_type)
         renderer_class = self._import_renderer(module_name)
 
@@ -148,29 +142,34 @@ class RendererLoader:
 
         return renderer
 
-    def _import_renderer(self, game_type: str) -> Type:
+    def _import_renderer(self, module_name: str) -> Type:
         """
-        使用标准 import 导入 Renderer 类
+        使用 ModuleLoader 导入 Renderer 类
 
         导入路径: {game_type} (因为 renderer_dir 已在 sys.path 中)
         期望从模块中读取 ExportRenderer 类
 
         Args:
-            game_type: 游戏类型
+            module_name: 归一化后的模块名
 
         Returns:
             Renderer 类
+
+        Raises:
+            RendererLoadError: 加载失败
         """
-        module_name = game_type
-        module = importlib.import_module(module_name)
-
-        # 严格从模块中读取 ExportRenderer
-        if not hasattr(module, "ExportRenderer"):
-            raise RendererLoadError(
-                f"Module {module_name} does not export 'ExportRenderer'"
-            )
-
-        return getattr(module, "ExportRenderer")
+        # 使用 ModuleLoader 管理路径
+        with ModuleLoader(self.renderer_dir) as loader:
+            try:
+                module = loader.load_module(module_name)
+                renderer_class = get_export_renderer(module)
+                if renderer_class is None:
+                    raise RendererLoadError(
+                        f"Module {module_name} does not export 'ExportRenderer'"
+                    )
+                return renderer_class
+            except ModuleLoadError as e:
+                raise RendererLoadError(f"Failed to import renderer: {e}")
 
     async def _update_renderer_files(
         self,

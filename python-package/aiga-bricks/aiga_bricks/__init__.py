@@ -11,12 +11,18 @@ from .game_interface import (
     SystemEventCallback,
     SendGameEventMethod,
 )
+from .renderer_base import (
+    RendererBase,
+    CoreProtocol,
+)
 
 __version__ = "0.1.0"
 
 __all__ = [
     # 核心接口
     "GameInterface",
+    "RendererBase",
+    "CoreProtocol",
     # 回调类型
     "StateChangedCallback",
     "GameEventCallback",

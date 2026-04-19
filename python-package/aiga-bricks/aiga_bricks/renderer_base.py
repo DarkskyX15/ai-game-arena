@@ -1,22 +1,45 @@
 """
 Renderer 基类模块
 
-定义渲染器接口，所有游戏特定的 Renderer 都需要继承此类
+定义渲染器接口，所有游戏特定的 Renderer 都需要继承此类。
 
 架构说明：
 - Renderer 通过服务器总线接收游戏事件和状态更新
 - Renderer 通过客户端总线向用户程序发布事件
 - Core 在初始化时注入必要的回调函数
+
+此模块位于 aiga_bricks，供 aiga_client 和 dev_server 共享使用。
 """
 
 from abc import ABC, abstractmethod
-from typing import Dict, Any, Optional, Callable, Awaitable, TYPE_CHECKING
+from typing import Dict, Any, Optional, Callable, Awaitable, Protocol
 import logging
 
-if TYPE_CHECKING:
-    from aiga_client.core.client import AgentClientCore
-
 logger = logging.getLogger(__name__)
+
+
+class CoreProtocol(Protocol):
+    """
+    Core 协议 - 供 RendererBase 使用
+    
+    DevServer 和 AgentClientCore 都实现此协议，
+    使 Renderer 可以在两种环境中运行。
+    """
+    
+    @property
+    def state(self) -> Optional[Dict[str, Any]]:
+        """获取当前游戏状态"""
+        ...
+    
+    @property
+    def player_id(self) -> Optional[str]:
+        """获取玩家 ID"""
+        ...
+    
+    @property
+    def game_type(self) -> Optional[str]:
+        """获取游戏类型"""
+        ...
 
 
 class RendererBase(ABC):
@@ -32,9 +55,13 @@ class RendererBase(ABC):
     - 每个游戏类型对应一个 Renderer 实现
     - 通过注入的回调函数与 Core 交互
     - 不直接操作网络连接
+
+    重要：
+    - 禁止重写 __init__ 方法
+    - 初始化逻辑应在 initialize() 方法中实现
     """
 
-    def __init__(self, core: "AgentClientCore"):
+    def __init__(self, core: CoreProtocol):
         self._core = core
         # 由 Core 注入的回调函数
         self._emit_client_event: Optional[Callable[[str, Dict[str, Any]], Awaitable[None]]] = None
@@ -168,7 +195,7 @@ class RendererBase(ABC):
         logger.debug(f"Sent game event: {event_type}")
 
     @property
-    def core(self) -> "AgentClientCore":
+    def core(self) -> CoreProtocol:
         """获取 Core 实例"""
         return self._core
 

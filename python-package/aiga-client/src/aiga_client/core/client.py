@@ -17,7 +17,7 @@ from aiga_client.core.renderer_loader import RendererLoader
 from aiga_client.exceptions import ConnectionError
 
 if TYPE_CHECKING:
-    from aiga_client.renderer.base import RendererBase
+    from aiga_bricks import RendererBase
 
 logger = logging.getLogger(__name__)
 
