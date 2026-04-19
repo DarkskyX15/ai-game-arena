@@ -1,11 +1,13 @@
 <template>
   <DevToolsLayout />
   <FloatingToolbar />
+  <PieMenu />
 </template>
 
 <script setup lang="ts">
 import DevToolsLayout from './components/DevToolsLayout.vue';
 import FloatingToolbar from './components/FloatingToolbar.vue';
+import PieMenu from './components/PieMenu.vue';
 </script>
 
 <style>

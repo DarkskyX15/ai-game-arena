@@ -6,22 +6,25 @@
         <!-- 上部：客户端事件观察 -->
         <div class="left-top-section">
           <div class="section-header">客户端事件观察</div>
-          <div class="event-type-selector">
-            <span v-for="type in eventTypes" :key="type" class="type-tag"
-              :class="{ active: selectedType === type }" @click="selectedType = type">
-              {{ type }}
-            </span>
+          <div class="event-filter-section">
+            <div class="filter-desc">选择一个或多个事件类型标签以在列表中排除该事件</div>
+            <div class="event-type-selector">
+              <span v-for="type in eventTypes" :key="type" class="type-tag"
+                :class="{ excluded: excludedTypes.has(type) }" @click="toggleExcludeType(type)">
+                {{ type }}
+              </span>
+            </div>
           </div>
           <div class="event-observer">
             <div class="event-list-small">
-              <div v-for="event in filteredEvents" :key="event.id" class="event-item-small"
+              <div v-for="event in displayedEvents" :key="event.id" class="event-item-small"
                 @click="selectedEvent = event">
                 {{ event.type }}
               </div>
             </div>
             <div class="event-detail">
               <highlightjs v-if="selectedEvent" language="json" :code="JSON.stringify(selectedEvent, null, 2)" />
-              <div v-else class="placeholder">选择事件</div>
+              <div v-else class="placeholder">选中事件的信息展示</div>
             </div>
           </div>
         </div>
@@ -114,7 +117,7 @@ import { ref, computed } from 'vue';
 import type { DevEvent } from '@/types';
 
 const eventTypes = ref(['join', 'action', 'state_update', 'error']);
-const selectedType = ref('join');
+const excludedTypes = ref<Set<string>>(new Set());
 const selectedEvent = ref<DevEvent | null>(null);
 const selectedRendererEvent = ref<DevEvent | null>(null);
 
@@ -124,9 +127,18 @@ const clientEvents = ref<DevEvent[]>([
   { id: '3', type: 'state_update', direction: 'S2C', timestamp: Date.now() - 2000, data: { state: {} } },
 ]);
 
-const filteredEvents = computed(() => {
-  return clientEvents.value.filter((e: DevEvent) => e.type === selectedType.value);
+// 显示所有事件，但排除选中的类型
+const displayedEvents = computed(() => {
+  return clientEvents.value.filter((e: DevEvent) => !excludedTypes.value.has(e.type));
 });
+
+function toggleExcludeType(type: string) {
+  if (excludedTypes.value.has(type)) {
+    excludedTypes.value.delete(type);
+  } else {
+    excludedTypes.value.add(type);
+  }
+}
 
 const rendererState = ref({
   playerId: 'player-000000000000001',
@@ -244,18 +256,30 @@ function reset() {
 }
 
 /* 客户端事件观察 */
+.event-filter-section {
+  background-color: var(--color-bg-card);
+  padding: var(--space-md);
+  margin-bottom: var(--space-sm);
+}
+
+.filter-desc {
+  font-size: var(--font-size-xs);
+  color: var(--color-text-secondary);
+  margin-bottom: var(--space-sm);
+}
+
 .event-type-selector {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-sm);
-  margin-bottom: var(--space-sm);
 }
 
 .type-tag {
   padding: var(--space-sm) var(--space-md);
-  background-color: var(--color-bg-card);
+  background-color: var(--color-bg-panel);
+  border: 1px solid var(--color-border-default);
   cursor: pointer;
-  transition: background-color var(--duration-fast), color var(--duration-fast);
+  transition: background-color var(--duration-fast), color var(--duration-fast), border-color var(--duration-fast);
   font-size: var(--font-size-sm);
 }
 
@@ -263,8 +287,11 @@ function reset() {
   background-color: var(--color-secondary);
 }
 
-.type-tag.active {
-  background-color: var(--color-primary);
+.type-tag.excluded {
+  background-color: var(--color-bg-container);
+  border-color: var(--color-error);
+  color: var(--color-text-muted);
+  text-decoration: line-through;
 }
 
 .event-observer {
