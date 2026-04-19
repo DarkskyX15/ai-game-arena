@@ -8,7 +8,7 @@ import importlib
 import sys
 from pathlib import Path
 from types import ModuleType
-from typing import Type, Optional, Callable, Set
+from typing import Type, Optional, Callable, Dict, Any
 
 from .game_interface import GameInterface
 
@@ -42,11 +42,11 @@ def remove_from_path(directory: Path) -> None:
         sys.path.remove(str_path)
 
 
-def get_game_factory(module: ModuleType) -> Optional[Callable[[str], GameInterface]]:
+def get_game_factory(module: ModuleType) -> Optional[Callable[[str, Dict[str, Any]], GameInterface]]:
     """
     从模块中获取 game_factory 工厂函数
     
-    工厂函数签名: game_factory(game_id: str) -> GameInterface
+    工厂函数签名: game_factory(game_id: str, config: dict) -> GameInterface
     
     Args:
         module: 游戏模块
@@ -104,28 +104,29 @@ class ModuleLoader:
         ... # 路径自动清理
     """
     
-    def __init__(self, base_path: str | Path):
+    def __init__(self, base_path: Optional[str | Path] = None):
         """
-        初始化上下文
+        初始化模块加载器
         
         Args:
-            base_path: 模块搜索路径
+            base_path: 可选的模块搜索路径。为 None 时不修改 sys.path
         """
-        self.base_path = Path(base_path).resolve()
-        self._loaded_modules: Set[str] = set()
+        self.base_path = Path(base_path).resolve() if base_path else None
+        self._loaded_modules: Dict[str, ModuleType] = {}
         self._active = False
     
     def __enter__(self):
-        """进入上下文，添加路径"""
-        add_to_path(self.base_path)
+        """进入上下文，如有 base_path 则添加路径"""
+        if self.base_path:
+            add_to_path(self.base_path)
         self._active = True
         return self
     
     def __exit__(self, exc_type, exc_val, exc_tb):
-        """退出上下文，移除路径"""
-        if self._active:
+        """退出上下文，如有 base_path 则移除路径"""
+        if self._active and self.base_path:
             remove_from_path(self.base_path)
-            self._active = False
+        self._active = False
         return False
     
     def load_module(self, module_path: str) -> ModuleType:
@@ -143,7 +144,7 @@ class ModuleLoader:
         """
         try:
             module = importlib.import_module(module_path)
-            self._loaded_modules.add(module_path)
+            self._loaded_modules[module_path] = module
             return module
         except ImportError as e:
             raise ModuleLoadError(f"Failed to import {module_path}: {e}")
@@ -152,7 +153,7 @@ class ModuleLoader:
         """
         重新加载指定模块
         
-        只能重载通过当前 Context 加载的模块。
+        只能重载通过当前加载器加载的模块。
         
         Args:
             module_path: 模块导入路径
@@ -161,16 +162,16 @@ class ModuleLoader:
             重新加载后的模块
             
         Raises:
-            ModuleLoadError: 模块未通过当前 Context 加载或重载失败
+            ModuleLoadError: 模块未通过当前加载器加载或重载失败
         """
         if module_path not in self._loaded_modules:
             raise ModuleLoadError(
-                f"Module {module_path} was not loaded by this context. "
+                f"Module {module_path} was not loaded by this loader. "
                 f"Only modules loaded via load_module() can be reloaded."
             )
         
-        # 确保路径在 sys.path 中
-        if not self._active:
+        # 确保路径在 sys.path 中（仅在 base_path 不为 None 时）
+        if not self._active and self.base_path:
             add_to_path(self.base_path)
         
         try:
@@ -182,40 +183,43 @@ class ModuleLoader:
                 # 重新加载模块
                 module = importlib.reload(module)
             
+            # 更新存储的模块引用
+            self._loaded_modules[module_path] = module
             return module
         except ImportError as e:
             raise ModuleLoadError(f"Failed to reload {module_path}: {e}")
         finally:
-            # 如果上下文未激活，清理路径
-            if not self._active:
+            # 如果上下文未激活且 base_path 不为 None，清理路径
+            if not self._active and self.base_path:
                 remove_from_path(self.base_path)
     
     def reload_all(self) -> dict:
         """
-        重新加载所有通过当前 Context 加载的模块
+        重新加载所有通过当前加载器加载的模块
         
         Returns:
             重载结果字典 {module_path: success_bool}
         """
         results = {}
         
-        # 确保路径在 sys.path 中
+        # 确保路径在 sys.path 中（仅在 base_path 不为 None 时）
         path_was_added = False
-        if not self._active:
+        if not self._active and self.base_path:
             add_to_path(self.base_path)
             path_was_added = True
         
         try:
-            for module_path in self._loaded_modules:
+            for module_path in list(self._loaded_modules.keys()):
                 try:
                     module = sys.modules.get(module_path)
                     if module is not None:
                         importlib.reload(module)
+                        self._loaded_modules[module_path] = module
                     results[module_path] = True
                 except Exception as e:
                     results[module_path] = False
         finally:
-            # 如果上下文未激活，清理路径
+            # 如果上下文未激活且 base_path 不为 None，清理路径
             if path_was_added:
                 remove_from_path(self.base_path)
         
@@ -223,7 +227,7 @@ class ModuleLoader:
     
     def is_loaded(self, module_path: str) -> bool:
         """
-        检查模块是否通过当前 Context 加载
+        检查模块是否通过当前加载器加载
         
         Args:
             module_path: 模块导入路径
@@ -233,15 +237,18 @@ class ModuleLoader:
         """
         return module_path in self._loaded_modules
     
-    def get_loaded_modules(self) -> Set[str]:
+    def get_module(self, module_path: str) -> Optional[ModuleType]:
         """
-        获取所有已加载的模块路径
+        获取已加载的模块
         
+        Args:
+            module_path: 模块导入路径
+            
         Returns:
-            模块路径集合
+            已加载的模块，未找到则返回 None
         """
-        return self._loaded_modules.copy()
+        return self._loaded_modules.get(module_path)
     
-    def clear_loaded_modules(self) -> None:
+    def clear(self) -> None:
         """清空已加载模块记录"""
         self._loaded_modules.clear()
