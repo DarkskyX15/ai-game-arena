@@ -3,7 +3,7 @@
     <!-- 面板内容 - 固定宽度容器 -->
     <div class="panel-content-wrapper">
       <div class="panel-content">
-        <Transition name="panel-slide" mode="out-in">
+        <Transition :name="transitionName" mode="out-in">
           <RendererView v-if="uiStore.activePanel === 'renderer'" key="renderer" />
           <VisualizerView v-else key="visualizer" />
         </Transition>
@@ -13,11 +13,21 @@
 </template>
 
 <script setup lang="ts">
+import { ref, watch } from 'vue';
 import { useUIStore } from '@/stores/ui';
 import RendererView from './RendererView.vue';
 import VisualizerView from './VisualizerView.vue';
 
 const uiStore = useUIStore();
+const transitionName = ref('slide-up');
+
+watch(() => uiStore.activePanel, (newPanel) => {
+  if (newPanel === 'visualizer') {
+    transitionName.value = 'slide-up';
+  } else {
+    transitionName.value = 'slide-down';
+  }
+});
 </script>
 
 <style scoped>
@@ -44,26 +54,49 @@ const uiStore = useUIStore();
   overflow: hidden;
 }
 
-/* 面板切换动画 */
-.panel-slide-enter-active,
-.panel-slide-leave-active {
-  transition: transform var(--duration-normal) var(--ease-default), 
+/* Renderer: 从底部滑入 */
+.slide-up-enter-active,
+.slide-up-leave-active {
+  transition: transform var(--duration-normal) var(--ease-default),
               opacity var(--duration-normal) var(--ease-default);
 }
 
-.panel-slide-enter-from {
+.slide-up-enter-from {
   opacity: 0;
-  transform: translateY(-20px);
+  transform: translateY(30px);
 }
 
-.panel-slide-leave-to {
+.slide-up-leave-to {
   opacity: 0;
-  transform: translateY(20px);
+  transform: translateY(-30px);
 }
 
-.panel-slide-enter-to,
-.panel-slide-leave-from {
+.slide-up-enter-to,
+.slide-up-leave-from {
   opacity: 1;
-  transform: translateX(0);
+  transform: translateY(0);
+}
+
+/* Visualizer: 从顶部滑入 */
+.slide-down-enter-active,
+.slide-down-leave-active {
+  transition: transform var(--duration-normal) var(--ease-default),
+              opacity var(--duration-normal) var(--ease-default);
+}
+
+.slide-down-enter-from {
+  opacity: 0;
+  transform: translateY(-30px);
+}
+
+.slide-down-leave-to {
+  opacity: 0;
+  transform: translateY(30px);
+}
+
+.slide-down-enter-to,
+.slide-down-leave-from {
+  opacity: 1;
+  transform: translateY(0);
 }
 </style>

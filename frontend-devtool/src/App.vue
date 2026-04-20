@@ -5,9 +5,27 @@
 </template>
 
 <script setup lang="ts">
+import { onMounted, onUnmounted } from 'vue';
 import DevToolsLayout from './components/DevToolsLayout.vue';
 import FloatingToolbar from './components/FloatingToolbar.vue';
 import PieMenu from './components/PieMenu.vue';
+
+function onKeyDown(e: KeyboardEvent) {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'r') {
+    if (e.shiftKey) return;
+    
+    e.preventDefault();
+    alert('Ctrl+R 触发！');
+  }
+}
+
+onMounted(() => {
+  window.addEventListener('keydown', onKeyDown);
+});
+
+onUnmounted(() => {
+  window.removeEventListener('keydown', onKeyDown);
+});
 </script>
 
 <style>

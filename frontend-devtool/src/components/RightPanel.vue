@@ -59,7 +59,7 @@
                 </div>
                 <div class="api-right">
                   <div class="api-editor">
-                    <textarea v-model="eventData" class="event-data" placeholder="消息体 JSON"></textarea>
+                    <CodeMirrorEditor v-model="eventData" language="json" />
                   </div>
                   <div class="api-actions">
                     <button class="action-btn" @click="sendEvent">发送</button>
@@ -112,6 +112,7 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue';
 import type { DevEvent, GameState } from '@/types';
+import CodeMirrorEditor from './CodeMirrorEditor.vue';
 
 const selectedEvent = ref<DevEvent | null>(null);
 const selectedEventType = ref('add_player');
@@ -479,23 +480,8 @@ watch(selectedEventType, (type) => {
   overflow: hidden;
   display: flex;
   flex-direction: column;
-}
-
-.event-data {
-  flex: 1;
-  padding: var(--space-md);
-  background-color: var(--color-bg-input);
   border: 1px solid var(--color-border-accent);
-  color: var(--color-text-primary);
-  font-family: monospace;
-  resize: none;
-  font-size: var(--font-size-sm);
   border-radius: var(--radius-sm);
-  outline: none;
-}
-
-.event-data:focus {
-  border-color: var(--color-primary-hover);
 }
 
 .api-actions {
