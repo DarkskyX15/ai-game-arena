@@ -27,5 +27,8 @@ dependencies = []
 [project.urls]
 Homepage = "https://github.com/aiga/ai-game-arena"
 
+[project.scripts]
+aiga = "aiga_bricks.cli:main"
+
 [tool.hatch.build.targets.wheel]
 only-include = ["aiga_bricks"]
