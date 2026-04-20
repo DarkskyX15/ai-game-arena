@@ -1,6 +1,6 @@
 [build-system]
-requires = ["setuptools>=61.0", "wheel"]
-build-backend = "setuptools.build_meta"
+requires = ["hatchling"]
+build-backend = "hatchling.build"
 
 [project]
 name = "aiga-bricks"
@@ -26,3 +26,6 @@ dependencies = []
 
 [project.urls]
 Homepage = "https://github.com/aiga/ai-game-arena"
+
+[tool.hatch.build.targets.wheel]
+only-include = ["aiga_bricks"]
