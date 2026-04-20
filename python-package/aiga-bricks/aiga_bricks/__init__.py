@@ -15,6 +15,7 @@ from .renderer_base import (
     RendererBase,
     CoreProtocol,
 )
+from . import install
 
 __version__ = "0.1.0"
 
@@ -28,4 +29,6 @@ __all__ = [
     "GameEventCallback",
     "SystemEventCallback",
     "SendGameEventMethod",
+    # 子包
+    "install",
 ]

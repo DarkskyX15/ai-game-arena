@@ -7,6 +7,7 @@
 from .config import (
     REQUIRED_FIELDS,
     GameConfigError,
+    GameMeta,
     load_game_config,
     validate_game_config,
     get_backend_files,
@@ -28,19 +29,24 @@ from .files import (
     process_client_files,
     hash_client_files,
     copy_backend_files,
-    copy_client_file,
+    remove_client_files,
+    remove_backend_files,
 )
 
 from .registry import (
-    RegistryEntry,
     Registry,
+    Manifest,
+    generate_manifest,
     write_manifest,
+    read_manifest,
+    remove_manifest,
 )
 
 __all__ = [
     # 配置
     'REQUIRED_FIELDS',
     'GameConfigError',
+    'GameMeta',
     'load_game_config',
     'validate_game_config',
     'get_backend_files',
@@ -58,9 +64,14 @@ __all__ = [
     'process_client_files',
     'hash_client_files',
     'copy_backend_files',
-    'copy_client_file',
+    'remove_client_files',
+    'remove_backend_files',
     # 注册表
-    'RegistryEntry',
     'Registry',
+    # Manifest
+    'Manifest',
+    'generate_manifest',
     'write_manifest',
+    'read_manifest',
+    'remove_manifest',
 ]

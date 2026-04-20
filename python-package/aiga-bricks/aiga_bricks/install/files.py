@@ -20,11 +20,11 @@ class FileEntry:
 @dataclass
 class HashedFile:
     """已计算哈希的文件"""
-    file_type: str
-    real_path: str
-    hash_name: str
-    hash_value: str
-    size: int
+    type: str          # 文件类型（与 FileInfo.type 对应）
+    hash_name: str     # 哈希文件名
+    real_path: str     # 原始文件路径
+    hash: str          # 文件哈希值（与 FileInfo.hash 对应）
+    size: int          # 文件大小（字节）
 
 
 def process_file_entry(
@@ -118,10 +118,10 @@ def hash_client_files(
                 shutil.copy2(entry.source_path, dst)
 
         hashed_files.append(HashedFile(
-            file_type=entry.file_type,
-            real_path=entry.real_path,
+            type=entry.file_type,
             hash_name=file_info['hash_name'],
-            hash_value=file_info['hash'],
+            real_path=entry.real_path,
+            hash=file_info['hash'],
             size=file_info['size']
         ))
 
@@ -160,30 +160,40 @@ def copy_backend_files(
     return copied
 
 
-def copy_client_file(
-    source: Path,
-    target: Path,
-    hash_name: Optional[str] = None
-) -> Path:
+def remove_client_files(
+    files: List[HashedFile],
+    static_files_dir: Path
+) -> int:
     """
-    复制客户端文件
+    移除客户端文件
 
     Args:
-        source: 源文件路径
-        target: 目标目录
-        hash_name: 哈希文件名（可选）
+        files: HashedFile 列表
+        static_files_dir: 静态文件目录
 
     Returns:
-        目标文件路径
+        成功删除的文件数量
     """
-    target.parent.mkdir(parents=True, exist_ok=True)
+    removed = 0
+    for f in files:
+        file_path = static_files_dir / f.hash_name
+        if file_path.exists():
+            file_path.unlink()
+            removed += 1
+    return removed
 
-    if hash_name:
-        dst = target.parent / hash_name
-    else:
-        dst = target
 
-    if not dst.exists():
-        shutil.copy2(source, dst)
+def remove_backend_files(target_dir: Path) -> bool:
+    """
+    移除后端文件目录
 
-    return dst
+    Args:
+        target_dir: 后端文件目录路径
+
+    Returns:
+        是否成功删除
+    """
+    if target_dir.exists():
+        shutil.rmtree(target_dir)
+        return True
+    return False

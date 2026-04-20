@@ -1,6 +1,7 @@
 """game.json 配置操作"""
 
 import json
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict, Any, List, Tuple, Optional
 
@@ -11,6 +12,17 @@ REQUIRED_FIELDS = ['type', 'name', 'description', 'module', 'version', 'files']
 class GameConfigError(Exception):
     """游戏配置错误"""
     pass
+
+
+@dataclass
+class GameMeta:
+    """游戏元数据"""
+    type: str
+    name: str
+    description: str
+    module: str
+    version: str
+    config: Dict[str, Any]
 
 
 def load_game_config(game_path: Path) -> Dict[str, Any]:
@@ -79,7 +91,7 @@ def get_client_files(config: Dict[str, Any]) -> List[Dict[str, str]]:
     return config.get('files', {}).get('client', [])
 
 
-def extract_game_metadata(config: Dict[str, Any]) -> Dict[str, Any]:
+def extract_game_metadata(config: Dict[str, Any]) -> GameMeta:
     """
     提取游戏元数据
 
@@ -87,13 +99,13 @@ def extract_game_metadata(config: Dict[str, Any]) -> Dict[str, Any]:
         config: game.json 内容
 
     Returns:
-        游戏元数据字典
+        GameMeta 对象
     """
-    return {
-        'type': config['type'],
-        'name': config['name'],
-        'description': config['description'],
-        'module': config['module'],
-        'version': config['version'],
-        'config': config.get('config', {})
-    }
+    return GameMeta(
+        type=config['type'],
+        name=config['name'],
+        description=config['description'],
+        module=config['module'],
+        version=config['version'],
+        config=config.get('config', {})
+    )
