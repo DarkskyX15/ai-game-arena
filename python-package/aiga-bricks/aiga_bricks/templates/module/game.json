@@ -1,0 +1,21 @@
+{
+  "type": "{{game_type}}",
+  "name": "{{game_name}}",
+  "description": "AIGA game module created by {{author}}",
+  "module": "{{module_name}}",
+  "version": "1.0.0",
+  "extra": {
+    "author": "{{author}}",
+    "license": "All Rights Reserved",
+    "year": "{{year}}"
+  },
+  "config": {},
+  "files": {
+    "backend": ["server.py"],
+    "client": [
+      {"path": "renderer/renderer.py", "prefix": "renderer/", "type": "renderer"},
+      {"path": "renderer/__init__.py", "prefix": "renderer/", "type": "renderer"},
+      {"path": "visualizer/visualizer.js", "prefix": "visualizer/", "type": "visualizer_index"}
+    ]
+  }
+}

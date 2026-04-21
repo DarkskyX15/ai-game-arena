@@ -1,0 +1,26 @@
+import { defineConfig } from 'vite';
+import vue from '@vitejs/plugin-vue';
+import { resolve } from 'path';
+
+// https://vitejs.dev/config/
+export default defineConfig({
+  plugins: [vue()],
+  build: {
+    lib: {
+      entry: resolve(__dirname, 'src/visualizer.ts'),
+      name: '{{gameName}}Visualizer',
+      fileName: 'visualizer',
+      formats: ['iife']
+    },
+    rollupOptions: {
+      // 将 Vue 标记为外部依赖，前端会提供全局 Vue 对象
+      external: ['vue'],
+      output: {
+        globals: {
+          vue: 'Vue'
+        }
+      }
+    },
+    cssCodeSplit: true
+  }
+});

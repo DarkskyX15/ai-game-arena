@@ -9,6 +9,7 @@ aiga_bricks 命令行入口
 4. uninstall - 卸载游戏模块
 5. create-module - 创建游戏模块
 6. create-vue - 创建 Vue 前端项目
+7. new-admin - 创建首个管理员用户
 
 使用方式：
     aiga run ./build-module/guess-number --port 8080
@@ -17,12 +18,86 @@ aiga_bricks 命令行入口
     aiga uninstall <game_type>
     aiga create-module my-game ./modules
     aiga create-vue my-game-ui ./frontend
+    aiga new-admin [--username admin] [--email admin@example.com]
 """
 
 import sys
 import argparse
 from pathlib import Path
 from typing import Optional
+
+
+def _prompt_input(prompt: str, default: Optional[str] = None, required: bool = True) -> str:
+    """提示用户输入"""
+    if default:
+        full_prompt = f"{prompt} [{default}]: "
+    else:
+        full_prompt = f"{prompt}: "
+
+    while True:
+        try:
+            value = input(full_prompt).strip()
+            if value:
+                return value
+            if default is not None:
+                return default
+            if not required:
+                return ""
+            print("  This field is required.")
+        except (KeyboardInterrupt, EOFError):
+            print("\nAborted.")
+            sys.exit(1)
+
+
+def _interactive_create_module(args: argparse.Namespace) -> None:
+    """交互式 create-module 命令"""
+    print("Creating a new game module...")
+    print()
+
+    # 模块名
+    if not args.module_name:
+        args.module_name = _prompt_input("Module name (snake_case)", required=True)
+
+    # 目标目录
+    if not args.target_dir:
+        default_dir = args.module_name
+        args.target_dir = _prompt_input("Target directory", default=default_dir, required=False)
+
+    # 作者
+    if args.author == "AIGA Contributors":
+        author = _prompt_input("Author", default=args.author, required=False)
+        if author:
+            args.author = author
+
+    print()
+
+
+def _interactive_create_vue(args: argparse.Namespace) -> None:
+    """交互式 create-vue 命令"""
+    print("Creating a new Vue frontend project...")
+    print()
+
+    # 项目名（可选，默认为空）
+    if not args.project_name:
+        args.project_name = _prompt_input("Project name (optional, e.g., my-game)", required=False)
+
+    # 目标目录
+    if not args.target_dir:
+        if args.project_name:
+            # 有项目名时，使用 {name}-visualizer 格式
+            default_dir = f"{args.project_name}-visualizer"
+        else:
+            # 无项目名时，默认 visualizer
+            default_dir = "visualizer"
+        args.target_dir = _prompt_input("Target directory", default=default_dir, required=False)
+
+    # 作者
+    if args.author == "AIGA Contributors":
+        author = _prompt_input("Author", default=args.author, required=False)
+        if author:
+            args.author = author
+
+    print()
 
 
 def main():
@@ -174,21 +249,22 @@ def main():
     create_module_parser.add_argument(
         "module_name",
         type=str,
-        help="Name of the game module"
+        nargs="?",
+        default=None,
+        help="Name of the game module (snake_case)"
     )
     create_module_parser.add_argument(
         "target_dir",
         type=str,
         nargs="?",
-        default=".",
+        default=None,
         help="Target directory (default: current directory)"
     )
     create_module_parser.add_argument(
-        "--template",
+        "--author",
         type=str,
-        default="default",
-        choices=["default", "minimal", "full"],
-        help="Template type (default: default)"
+        default="AIGA Contributors",
+        help="Author name (default: AIGA Contributors)"
     )
 
     # create-vue 子命令
@@ -199,40 +275,22 @@ def main():
     create_vue_parser.add_argument(
         "project_name",
         type=str,
-        help="Name of the Vue project"
+        nargs="?",
+        default=None,
+        help="Name of the Vue project (e.g., @aiga/my-game)"
     )
     create_vue_parser.add_argument(
         "target_dir",
         type=str,
         nargs="?",
-        default=".",
-        help="Target directory (default: current directory)"
+        default=None,
+        help="Target directory (default: project name without scope)"
     )
     create_vue_parser.add_argument(
-        "--typescript",
-        dest="typescript",
-        action="store_true",
-        default=True,
-        help="Use TypeScript (default: True)"
-    )
-    create_vue_parser.add_argument(
-        "--no-typescript",
-        dest="typescript",
-        action="store_false",
-        help="Use JavaScript instead of TypeScript"
-    )
-    create_vue_parser.add_argument(
-        "--pinia",
-        dest="pinia",
-        action="store_true",
-        default=True,
-        help="Include Pinia for state management (default: True)"
-    )
-    create_vue_parser.add_argument(
-        "--no-pinia",
-        dest="pinia",
-        action="store_false",
-        help="Exclude Pinia"
+        "--author",
+        type=str,
+        default="AIGA Contributors",
+        help="Author name (default: AIGA Contributors)"
     )
 
     # new-admin 子命令
@@ -313,18 +371,21 @@ def main():
         )
     elif args.command == "create-module":
         from .scripts.create import create_module
+        # 交互式提示
+        _interactive_create_module(args)
         exit_code = create_module(
             module_name=args.module_name,
-            target_dir=Path(args.target_dir),
-            template=args.template
+            target_dir=Path(args.target_dir) if args.target_dir else None,
+            author=args.author
         )
     elif args.command == "create-vue":
         from .scripts.create import create_vue_project
+        # 交互式提示
+        _interactive_create_vue(args)
         exit_code = create_vue_project(
             project_name=args.project_name,
-            target_dir=Path(args.target_dir),
-            typescript=args.typescript,
-            pinia=args.pinia
+            target_dir=Path(args.target_dir) if args.target_dir else None,
+            author=args.author
         )
     elif args.command == "new-admin":
         from .scripts.admin import create_first_admin

@@ -45,7 +45,7 @@ logger = logging.getLogger(__name__)
 def _get_default_paths():
     """获取默认路径（基于当前工作目录）"""
     cwd = Path.cwd()
-    
+
     # 尝试找到 backend 目录
     backend_dir = None
     if (cwd / "app" / "games.json").exists():
@@ -55,13 +55,37 @@ def _get_default_paths():
     else:
         # 默认使用当前目录
         backend_dir = cwd
-    
+
     return {
         "registry_path": backend_dir / "app" / "games.json",
         "backend_dir": backend_dir / "app" / "games",
         "static_files_dir": backend_dir / "app" / "static" / "files",
         "manifest_dir": backend_dir / "app" / "static" / "manifest",
     }
+
+
+def _check_registry_exists(registry_path: Path) -> bool:
+    """
+    检查注册表文件是否存在，如果不存在则提示用户
+
+    Args:
+        registry_path: 注册表文件路径
+
+    Returns:
+        True 表示存在，False 表示不存在
+    """
+    if registry_path.exists():
+        return True
+
+    print(f"⚠️  Cannot find games.json at: {registry_path}")
+    print()
+    print("These commands should be run from the backend directory.")
+    print()
+    print("Please try one of the following:")
+    print("  1. cd /path/to/backend && aiga <command>")
+    print("  2. aiga <command> --registry /path/to/backend/app/games.json")
+    print()
+    return False
 
 
 @dataclass
@@ -257,6 +281,10 @@ def install_game(
     static_files_dir = static_files_dir or defaults["static_files_dir"]
     manifest_dir = manifest_dir or defaults["manifest_dir"]
 
+    # 检查注册表是否存在
+    if not _check_registry_exists(registry_path):
+        return 1
+
     # 创建安装器
     installer = GameInstaller(
         registry_path=registry_path,
@@ -293,6 +321,10 @@ def list_games(registry_path: Optional[Path] = None) -> int:
     # 获取默认路径或使用提供的参数
     defaults = _get_default_paths()
     registry_path = registry_path or defaults["registry_path"]
+
+    # 检查注册表是否存在
+    if not _check_registry_exists(registry_path):
+        return 1
 
     # 创建安装器
     installer = GameInstaller(
@@ -346,6 +378,10 @@ def uninstall_game(
     backend_dir = backend_dir or defaults["backend_dir"]
     static_files_dir = static_files_dir or defaults["static_files_dir"]
     manifest_dir = manifest_dir or defaults["manifest_dir"]
+
+    # 检查注册表是否存在
+    if not _check_registry_exists(registry_path):
+        return 1
 
     # 创建安装器
     installer = GameInstaller(
