@@ -56,7 +56,7 @@ def get_game_factory(module: ModuleType) -> Optional[Callable[[str, Dict[str, An
     """
     factory = getattr(module, 'game_factory', None)
     if factory and callable(factory):
-        return factory
+        return factory # type: ignore
     return None
 
 
@@ -220,7 +220,7 @@ class ModuleLoader:
                     results[module_path] = False
         finally:
             # 如果上下文未激活且 base_path 不为 None，清理路径
-            if path_was_added:
+            if path_was_added and self.base_path:
                 remove_from_path(self.base_path)
         
         return results
