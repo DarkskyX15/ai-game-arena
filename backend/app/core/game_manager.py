@@ -477,14 +477,14 @@ class GameManager:
     def register_game_factory(
         self,
         game_type: str,
-        factory: Callable[[str, Dict[str, Any]], GameInterface]
+        factory: Callable[[str], GameInterface]
     ) -> None:
         """
         注册游戏工厂
         
         Args:
             game_type: 游戏类型标识
-            factory: 工厂函数，接收 game_id 和 config，返回 GameInterface 实例
+            factory: 工厂函数，接收 game_id，返回 GameInterface 实例
         """
         self._game_factories[game_type] = factory
         logger.info(f"Game factory registered for type: {game_type}")

@@ -42,11 +42,11 @@ def remove_from_path(directory: Path) -> None:
         sys.path.remove(str_path)
 
 
-def get_game_factory(module: ModuleType) -> Optional[Callable[[str, Dict[str, Any]], GameInterface]]:
+def get_game_factory(module: ModuleType) -> Optional[Callable[[str], GameInterface]]:
     """
     从模块中获取 game_factory 工厂函数
     
-    工厂函数签名: game_factory(game_id: str, config: dict) -> GameInterface
+    工厂函数签名: game_factory(game_id: str) -> GameInterface
     
     Args:
         module: 游戏模块
