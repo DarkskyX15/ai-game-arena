@@ -1,0 +1,175 @@
+import { defineStore } from 'pinia';
+import { ref, computed } from 'vue';
+import type { VisualizerInstance, DevEvent } from '@/types';
+
+export const useVisualizerTabsStore = defineStore('visualizerTabs', () => {
+  // ============================================
+  // State
+  // ============================================
+
+  /** Visualizer 实例列表 */
+  const instances = ref<VisualizerInstance[]>([]);
+
+  /** 当前激活的实例 ID */
+  const activeInstanceId = ref<string>('');
+
+  // ============================================
+  // Getters
+  // ============================================
+
+  /** 当前激活的实例 */
+  const activeInstance = computed(() => {
+    return instances.value.find(inst => inst.id === activeInstanceId.value) || null;
+  });
+
+  /** 实例数量 */
+  const instanceCount = computed(() => instances.value.length);
+
+  /** 是否有实例 */
+  const hasInstances = computed(() => instances.value.length > 0);
+
+  // ============================================
+  // Actions
+  // ============================================
+
+  /**
+   * 添加新的 Visualizer 实例
+   */
+  function addInstance(playerId: string, nickname: string, mode: 'player' | 'viewer' = 'player'): string {
+    const id = `visualizer-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
+    
+    const newInstance: VisualizerInstance = {
+      id,
+      playerId,
+      nickname,
+      mode,
+      gameId: '',
+      events: [],
+      state: {
+        gameId: '',
+        playerId: '',
+        mode: mode,
+      },
+      board: [
+        ['', '', ''],
+        ['', '', ''],
+        ['', '', ''],
+      ],
+    };
+
+    instances.value.push(newInstance);
+    activeInstanceId.value = id;
+    
+    return id;
+  }
+
+  /**
+   * 移除指定实例
+   */
+  function removeInstance(id: string): void {
+    const index = instances.value.findIndex(inst => inst.id === id);
+    if (index === -1) return;
+
+    instances.value.splice(index, 1);
+
+    // 如果删除的是当前激活的实例，切换到相邻实例
+    if (activeInstanceId.value === id) {
+      if (instances.value.length > 0) {
+        // 优先切换到前一个，如果没有则切换到第一个
+        const newIndex = Math.min(index, instances.value.length - 1);
+        activeInstanceId.value = instances.value[Math.max(0, newIndex)].id;
+      } else {
+        activeInstanceId.value = '';
+      }
+    }
+  }
+
+  /**
+   * 切换到指定实例
+   */
+  function switchToInstance(id: string): void {
+    if (instances.value.some(inst => inst.id === id)) {
+      activeInstanceId.value = id;
+    }
+  }
+
+  /**
+   * 获取指定实例
+   */
+  function getInstance(id: string): VisualizerInstance | null {
+    return instances.value.find(inst => inst.id === id) || null;
+  }
+
+  /**
+   * 更新实例数据
+   */
+  function updateInstance(id: string, updates: Partial<VisualizerInstance>): void {
+    const instance = instances.value.find(inst => inst.id === id);
+    if (instance) {
+      Object.assign(instance, updates);
+    }
+  }
+
+  /**
+   * 添加事件到指定实例
+   */
+  function addEvent(id: string, event: DevEvent): void {
+    const instance = instances.value.find(inst => inst.id === id);
+    if (instance) {
+      instance.events.push(event);
+      // 限制事件数量
+      if (instance.events.length > 1000) {
+        instance.events.shift();
+      }
+    }
+  }
+
+  /**
+   * 更新游戏面板
+   */
+  function updateBoard(id: string, board: string[][]): void {
+    const instance = instances.value.find(inst => inst.id === id);
+    if (instance) {
+      instance.board = board;
+    }
+  }
+
+  /**
+   * 清空所有实例
+   */
+  function clearAll(): void {
+    instances.value = [];
+    activeInstanceId.value = '';
+  }
+
+  /**
+   * 初始化默认实例（如果没有实例）
+   */
+  function initDefaultIfEmpty(): void {
+    if (instances.value.length === 0) {
+      addInstance('default', '默认 Visualizer', 'player');
+    }
+  }
+
+  return {
+    // State
+    instances,
+    activeInstanceId,
+    
+    // Getters
+    activeInstance,
+    instanceCount,
+    hasInstances,
+    
+    // Actions
+    addInstance,
+    removeInstance,
+    switchToInstance,
+    getInstance,
+    updateInstance,
+    addEvent,
+    updateBoard,
+    clearAll,
+    initDefaultIfEmpty,
+  };
+});

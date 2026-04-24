@@ -37,21 +37,21 @@
               <div class="control-info">
                 <div class="info-row">
                   <span class="label">GameID:</span>
-                  <span class="value">{{ visualizerState.gameId }}</span>
+                  <span class="value">{{ instanceData?.gameId || '-' }}</span>
                 </div>
                 <div class="info-row">
                   <span class="label">PlayerID:</span>
-                  <span class="value">{{ visualizerState.playerId }}</span>
+                  <span class="value">{{ instanceData?.playerId || '-' }}</span>
                 </div>
                 <div class="info-row">
                   <span class="label">Mode:</span>
-                  <span class="value">{{ visualizerState.mode }}</span>
+                  <span class="value">{{ instanceData?.mode || '-' }}</span>
                 </div>
               </div>
             </div>
             <div class="control-right">
               <div class="state-json-panel">
-                <highlightjs language="json" :code="JSON.stringify(visualizerState, null, 2)" />
+                <highlightjs language="json" :code="JSON.stringify(instanceData?.state || {}, null, 2)" />
               </div>
             </div>
           </div>
@@ -63,7 +63,7 @@
           <div class="event-content">
             <div class="event-list-wrapper">
               <div class="event-list">
-                <div v-for="event in visualizerEvents" :key="event.id" class="event-item"
+                <div v-for="event in instanceData?.events || []" :key="event.id" class="event-item"
                   :class="[event.direction.toLowerCase(), { active: selectedEvent?.id === event.id }]" @click="selectedEvent = event">
                   <span class="event-name">{{ event.type }}</span>
                 </div>
@@ -83,46 +83,62 @@
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue';
+import { ref, computed } from 'vue';
+import { useVisualizerTabsStore } from '@/stores/visualizerTabs';
 import type { DevEvent } from '@/types';
 
-const visualizerState = ref({
-  gameId: 'game-001',
-  playerId: 'player-001',
-  mode: 'player'
-});
+// Props
+const props = defineProps<{
+  instanceId: string;
+}>();
 
-const currentPlayer = ref('X');
-const gameStatus = ref('playing');
-const board = ref([
-  ['X', 'O', ''],
-  ['', 'X', ''],
-  ['', '', 'O']
-]);
+// Store
+const visualizerStore = useVisualizerTabsStore();
 
-const visualizerEvents = ref<DevEvent[]>([
-  { id: '1', type: 'state_update', direction: 'S2C', timestamp: Date.now(), data: { state: {} } },
-  { id: '2', type: 'player_move', direction: 'C2S', timestamp: Date.now() - 1000, data: { position: [0, 0] } },
-  { id: '3', type: 'game_over', direction: 'S2C', timestamp: Date.now() - 2000, data: { winner: 'X' } },
-  { id: '4', type: 'player_joined', direction: 'S2C', timestamp: Date.now() - 3000, data: { playerId: 'p2' } },
-]);
+// 获取当前实例数据
+const instanceData = computed(() => visualizerStore.getInstance(props.instanceId));
 
+// 本地状态（每个实例独立）
 const selectedEvent = ref<DevEvent | null>(null);
 
+// 当前玩家和游戏状态（从实例数据派生）
+const currentPlayer = computed(() => {
+  // 这里可以根据实际游戏逻辑从 instanceData 中提取
+  return 'X';
+});
+
+const gameStatus = computed(() => {
+  return 'playing';
+});
+
+// 游戏面板（从实例数据获取）
+const board = computed(() => {
+  return instanceData.value?.board || [
+    ['', '', ''],
+    ['', '', ''],
+    ['', '', ''],
+  ];
+});
+
 function getCellContent(row: number, col: number): string {
-  return board.value[row - 1][col - 1];
+  return board.value[row - 1]?.[col - 1] || '';
 }
 
 function resetVisualizer() {
-  console.log('Resetting visualizer...');
+  console.log(`[Visualizer ${props.instanceId}] Resetting...`);
+  visualizerStore.updateBoard(props.instanceId, [
+    ['', '', ''],
+    ['', '', ''],
+    ['', '', ''],
+  ]);
 }
 
 function pauseVisualizer() {
-  console.log('Pausing visualizer...');
+  console.log(`[Visualizer ${props.instanceId}] Pausing...`);
 }
 
 function resumeVisualizer() {
-  console.log('Resuming visualizer...');
+  console.log(`[Visualizer ${props.instanceId}] Resuming...`);
 }
 </script>
 

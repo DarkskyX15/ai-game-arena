@@ -37,24 +37,24 @@
               <div class="state-basic">
                 <div class="info-row">
                   <span class="label">PlayerID:</span>
-                  <span class="value">{{ rendererState.playerId }}</span>
+                  <span class="value">{{ instanceData?.playerId || '-' }}</span>
                 </div>
                 <div class="info-row">
                   <span class="label">GameID:</span>
-                  <span class="value">{{ rendererState.gameId }}</span>
+                  <span class="value">{{ instanceData?.gameId || '-' }}</span>
                 </div>
                 <div class="info-row">
                   <span class="label">Mode:</span>
-                  <span class="value">{{ rendererState.mode }}</span>
+                  <span class="value">{{ instanceData?.mode || '-' }}</span>
                 </div>
               </div>
               <div class="state-filtered">
-                <highlightjs language="json" :code="JSON.stringify(rendererState.filteredState, null, 2)" />
+                <highlightjs language="json" :code="JSON.stringify(instanceData?.filteredState || {}, null, 2)" />
               </div>
             </div>
             <div class="state-right">
               <div class="state-full">
-                <highlightjs language="json" :code="JSON.stringify(rendererState, null, 2)" />
+                <highlightjs language="json" :code="JSON.stringify(instanceData?.rendererState || {}, null, 2)" />
               </div>
             </div>
           </div>
@@ -79,7 +79,7 @@
           <div class="event-list-section">
             <div class="event-list-wrapper">
               <div class="event-list-compact">
-                <div v-for="event in rendererEvents" :key="event.id" class="event-card"
+                <div v-for="event in instanceData?.rendererEvents || []" :key="event.id" class="event-card"
                   :class="event.direction.toLowerCase()" @click="selectedRendererEvent = event">
                   <div class="event-card-header">
                     <span class="event-type">{{ event.type }}</span>
@@ -100,7 +100,7 @@
         <div class="right-bottom-section">
           <div class="section-header">Renderer 控制台输出</div>
           <div class="console-output">
-            <div v-for="(log, index) in rendererLogs" :key="index" class="log-line">
+            <div v-for="(log, index) in instanceData?.rendererLogs || []" :key="index" class="log-line">
               <span class="log-time">{{ formatTime(log.timestamp) }}</span>
               <span class="log-level" :class="log.level">{{ log.level.toUpperCase() }}</span>
               <span class="log-message">{{ log.message }}</span>
@@ -114,13 +114,27 @@
 
 <script setup lang="ts">
 import { ref, computed } from 'vue';
+import { useRendererTabsStore } from '@/stores/rendererTabs';
 import type { DevEvent } from '@/types';
 
+// Props
+const props = defineProps<{
+  instanceId: string;
+}>();
+
+// Store
+const rendererStore = useRendererTabsStore();
+
+// 获取当前实例数据
+const instanceData = computed(() => rendererStore.getInstance(props.instanceId));
+
+// 本地状态（每个实例独立）
 const eventTypes = ref(['join', 'action', 'state_update', 'error']);
 const excludedTypes = ref<Set<string>>(new Set());
 const selectedEvent = ref<DevEvent | null>(null);
 const selectedRendererEvent = ref<DevEvent | null>(null);
 
+// 客户端事件（本地模拟数据）
 const clientEvents = ref<DevEvent[]>([
   { id: '1', type: 'join', direction: 'C2S', timestamp: Date.now(), data: { playerId: 'p1' } },
   { id: '2', type: 'action', direction: 'C2S', timestamp: Date.now() - 1000, data: { action: 'move' } },
@@ -140,30 +154,6 @@ function toggleExcludeType(type: string) {
   }
 }
 
-const rendererState = ref({
-  playerId: 'player-000000000000001',
-  gameId: 'game-001',
-  mode: 'player',
-  filteredState: {
-    currentPlayer: 'player-001',
-    board: [[0, 0, 0], [0, 0, 0], [0, 0, 0]],
-    status: 'playing'
-  }
-});
-
-const rendererEvents = ref<DevEvent[]>([
-  { id: '1', type: 'state_update', direction: 'S2C', timestamp: Date.now(), data: { state: { turn: 1 } } },
-  { id: '2', type: 'player_action', direction: 'C2S', timestamp: Date.now() - 500, data: { position: [0, 1] } },
-  { id: '3', type: 'game_over', direction: 'S2C', timestamp: Date.now() - 1000, data: { winner: 'X' } },
-]);
-
-const rendererLogs = ref([
-  { timestamp: Date.now(), level: 'info', message: 'Renderer initialized' },
-  { timestamp: Date.now() - 1000, level: 'info', message: 'State updated' },
-  { timestamp: Date.now() - 2000, level: 'warn', message: 'Waiting for state...' },
-  { timestamp: Date.now() - 3000, level: 'error', message: 'Connection failed' },
-]);
-
 function formatTime(timestamp: number): string {
   return new Date(timestamp).toLocaleTimeString();
 }
@@ -177,15 +167,18 @@ function getEventPreview(event: DevEvent): string {
 }
 
 function disconnect() {
-  console.log('Disconnecting...');
+  console.log(`[Renderer ${props.instanceId}] Disconnecting...`);
+  rendererStore.addLog(props.instanceId, 'info', '手动断开连接');
 }
 
 function reconnect() {
-  console.log('Reconnecting...');
+  console.log(`[Renderer ${props.instanceId}] Reconnecting...`);
+  rendererStore.addLog(props.instanceId, 'info', '重新连接中...');
 }
 
 function reset() {
-  console.log('Resetting...');
+  console.log(`[Renderer ${props.instanceId}] Resetting...`);
+  rendererStore.addLog(props.instanceId, 'info', '重置实例状态');
 }
 </script>
 

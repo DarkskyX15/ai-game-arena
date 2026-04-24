@@ -4,6 +4,18 @@
     <div class="toolbar-container" :class="{ collapsed: !isExpanded }">
       <!-- 内容区域 -->
       <div class="toolbar-content">
+        <!-- WebSocket 连接状态 -->
+        <button
+          class="toolbar-btn ws-btn"
+          :class="wsStatusClass"
+          @click="toggleWSConnection()"
+          :title="wsButtonTitle"
+        >
+          {{ wsButtonText }}
+        </button>
+
+        <div class="divider"></div>
+
         <!-- 切换左侧面板内容 (R/V) -->
         <button
           class="toolbar-btn panel-btn"
@@ -46,14 +58,39 @@
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue';
+import { ref, computed, onMounted, onUnmounted } from 'vue';
 import { useUIStore } from '@/stores/ui';
 import { useThemeStore } from '@/stores/theme';
+import { useWebSocketStore } from '@/stores/websocket';
 
 const uiStore = useUIStore();
 const themeStore = useThemeStore();
+const wsStore = useWebSocketStore();
 
 const isExpanded = ref(true);
+
+// WebSocket 状态样式
+const wsStatusClass = computed(() => ({
+  'ws-connected': wsStore.isConnected,
+  'ws-connecting': wsStore.isConnecting,
+  'ws-error': wsStore.hasError,
+  'ws-disconnected': !wsStore.isConnected && !wsStore.isConnecting && !wsStore.hasError,
+}));
+
+// WebSocket 按钮文字
+const wsButtonText = computed(() => {
+  if (wsStore.isConnected) return 'C';
+  if (wsStore.isConnecting) return '...';
+  return 'X';
+});
+
+// WebSocket 按钮标题
+const wsButtonTitle = computed(() => {
+  if (wsStore.isConnected) return 'WS 已连接，点击断开';
+  if (wsStore.isConnecting) return 'WS 连接中...';
+  if (wsStore.hasError) return `WS 错误: ${wsStore.lastError}，点击重连`;
+  return 'WS 未连接，点击连接';
+});
 
 function toggleExpanded() {
   isExpanded.value = !isExpanded.value;
@@ -63,6 +100,24 @@ function togglePanelContent() {
   const newPanel = uiStore.activePanel === 'renderer' ? 'visualizer' : 'renderer';
   uiStore.switchPanel(newPanel);
 }
+
+function toggleWSConnection() {
+  if (wsStore.isConnected) {
+    wsStore.disconnect();
+  } else {
+    wsStore.connect();
+  }
+}
+
+// 组件挂载时自动连接
+onMounted(() => {
+  wsStore.connect();
+});
+
+// 组件卸载时断开连接
+onUnmounted(() => {
+  wsStore.disconnect();
+});
 </script>
 
 <style scoped>
@@ -174,5 +229,41 @@ function togglePanelContent() {
 
 .theme-btn {
   font-weight: var(--font-weight-bold);
+}
+
+/* WebSocket 状态按钮 */
+.ws-btn {
+  font-weight: var(--font-weight-bold);
+  transition: background-color var(--duration-fast), border-color var(--duration-fast), color var(--duration-fast);
+}
+
+.ws-connected {
+  background-color: var(--color-success, #52c41a) !important;
+  border-color: var(--color-success, #52c41a) !important;
+  color: #fff !important;
+}
+
+.ws-connecting {
+  background-color: var(--color-warning, #faad14) !important;
+  border-color: var(--color-warning, #faad14) !important;
+  color: #fff !important;
+  animation: pulse 1s infinite;
+}
+
+.ws-error {
+  background-color: var(--color-error, #f5222d) !important;
+  border-color: var(--color-error, #f5222d) !important;
+  color: #fff !important;
+}
+
+.ws-disconnected {
+  background-color: var(--color-secondary, #8b949e) !important;
+  border-color: var(--color-secondary, #8b949e) !important;
+  color: #fff !important;
+}
+
+@keyframes pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.6; }
 }
 </style>
