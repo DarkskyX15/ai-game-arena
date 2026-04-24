@@ -23,6 +23,7 @@ aiga_bricks 命令行入口
 
 import sys
 import argparse
+import logging
 from pathlib import Path
 from typing import Optional
 
@@ -130,7 +131,9 @@ def main():
     run_parser.add_argument(
         "game_path",
         type=str,
-        help="Path to game package directory"
+        nargs="?",
+        default=".",
+        help="Path to game package directory (default: current directory)"
     )
     run_parser.add_argument(
         "--no-js",
@@ -142,8 +145,8 @@ def main():
     run_parser.add_argument(
         "--port",
         type=int,
-        default=8080,
-        help="Server port (default: 8080)"
+        default=8001,
+        help="Server port (default: 8001)"
     )
     run_parser.add_argument(
         "--host",
@@ -157,6 +160,18 @@ def main():
         action="store_true",
         default=False,
         help="Open browser automatically"
+    )
+    run_parser.add_argument(
+        "--config", "-c",
+        type=str,
+        default="./.dev.json",
+        help="Path to dev config file (default: ./.dev.json)"
+    )
+    run_parser.add_argument(
+        "--api-prefix",
+        type=str,
+        default="/api",
+        help="API route prefix (default: /api, use empty string for no prefix)"
     )
 
     # install 子命令
@@ -331,6 +346,14 @@ def main():
 
     args = parser.parse_args()
 
+    # 配置日志
+    log_level = logging.DEBUG if args.verbose else logging.INFO
+    logging.basicConfig(
+        level=log_level,
+        format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
+        datefmt="%H:%M:%S"
+    )
+
     # 如果没有指定子命令，显示帮助
     if args.command is None:
         parser.print_help()
@@ -344,7 +367,9 @@ def main():
             load_js=args.load_js,
             port=args.port,
             host=args.host,
-            open_browser=args.open_browser
+            open_browser=args.open_browser,
+            config_path=Path(args.config),
+            api_prefix=args.api_prefix
         )
     elif args.command == "install":
         from .scripts.manage import install_game

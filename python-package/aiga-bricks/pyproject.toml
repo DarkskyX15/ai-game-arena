@@ -22,7 +22,12 @@ classifiers = [
     "Programming Language :: Python :: 3.12",
 ]
 requires-python = ">=3.10"
-dependencies = []
+dependencies = [
+    "fastapi>=0.100.0",
+    "uvicorn[standard]>=0.23.0",
+    "websockets>=11.0",
+    "jsonpatch>=1.33",
+]
 
 [project.urls]
 Homepage = "https://github.com/aiga/ai-game-arena"
