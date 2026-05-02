@@ -1,4 +1,4 @@
-import type { VisualizerInstance, VisualizerContext } from '@aiga/types';
+import type { VisualizerInstance, VisualizerContext } from './types';
 import { createApp, App } from 'vue';
 import AppComponent from './App.vue';
 
@@ -125,6 +125,3 @@ function createVisualizer(): VisualizerInstance {
 
 // 将 createVisualizer 暴露到全局 window 对象
 (window as any).createVisualizer = createVisualizer;
-
-export default GuessNumberVisualizer;
-export { createVisualizer };

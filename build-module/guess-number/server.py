@@ -6,10 +6,49 @@
 """
 import random
 import time
+import logging
 from dataclasses import dataclass, field, asdict
 from typing import Dict, Any, List, Optional
 
 from aiga_bricks import GameInterface
+from aiga_bricks.utils import relog
+from aiga_bricks.utils.markers import (
+    mark_event_descriptor,
+    mark_server_descriptor,
+    mark_game_actions,
+)
+
+logger = relog(logging.getLogger(__name__), "server")
+
+# ========== 调试标记注册 ==========
+
+mark_event_descriptor({
+    "initialized": ["Initialized:", "$player_id"],
+    "state_update": ["State Version:", "$version"],
+    "state_sync": ["State Sync:", "$version"],
+    "your_turn": ["Range:", "$valid_range"],
+    "round_started": ["Round", "$round_number", ":", "$first_player"],
+    "guess_result":   ["Guess Result:", "$player_id", "$result"],
+    "turn_switched":  ["Turn Switched:", "$current_player"],
+    "round_ended":    ["Round Ended:", "$winner", "$target"],
+    "game_ended":     ["Game Ended:", "$winner"],
+})
+
+mark_server_descriptor([
+    ("round",        "当前回合"),
+    ("status",       "游戏状态"),
+    ("total_rounds", "总轮数"),
+    ("target_wins",  "目标胜场"),
+    ("max_guesses",  "最大猜测次数"),
+])
+
+mark_game_actions({
+    "round_started": {"round_number": 1, "min_number": 1, "max_number": 100, "first_player": "player_1"},
+    "guess_result":  {"player_id": "player_1", "guess": 50, "result": "too_low"},
+    "turn_switched": {"current_player": "player_2"},
+    "round_ended":   {"winner": "player_1", "target": 42, "round": 1},
+    "game_ended":    {"winner": "player_1", "final_score": {"player_1": 2, "player_2": 0}},
+})
 
 
 @dataclass
@@ -173,6 +212,7 @@ class GuessNumberGame(GameInterface):
             self.config.validate()
             return None
         except (ValueError, TypeError) as e:
+            logger.error("Invalid config: %s", str(e))
             return {"field": "config", "error": str(e)}
 
     async def initialize(self) -> bool:
@@ -192,6 +232,7 @@ class GuessNumberGame(GameInterface):
             rounds=[],
             winner=None
         )
+        logger.info("Game %s initialized", self.game_id)
         return True
 
     def get_state(self) -> Dict[str, Any]:
@@ -272,10 +313,12 @@ class GuessNumberGame(GameInterface):
         if not current_round or current_round.current_player != player_id:
             return
 
-        # 验证猜测数字
+        # 处理猜测
         guess_number = data.get("guess_number")
         if not self._is_valid_guess(guess_number, current_round):
             return
+
+        logger.debug("Player %s guessed %d", player_id, guess_number)
 
         # 处理猜测
         result = self._process_guess(player_id, guess_number, current_round)
@@ -309,6 +352,7 @@ class GuessNumberGame(GameInterface):
 
         # 初始化第1轮
         self.state.status = "playing"
+        logger.info("Game started with %d players", len(self.players))
         await self._start_round(1)
 
         # 通知状态变更
@@ -336,11 +380,13 @@ class GuessNumberGame(GameInterface):
         if self.state:
             self.state.players.append(Player(id=player_id, nickname=nickname))
         
+        logger.info("Player %s (%s) joined", player_id, nickname)
         return {"success": True, "message": f"Player {nickname} added"}
 
     async def _handle_player_disconnect(self, data: Dict[str, Any]) -> Dict[str, Any]:
         """处理玩家断线事件"""
         disconnected_player = data.get("player_id")
+        logger.warning("Player %s disconnected", disconnected_player)
 
         # 找到对方玩家
         winner = None
@@ -381,6 +427,7 @@ class GuessNumberGame(GameInterface):
 
     async def _handle_force_stop(self, data: Dict[str, Any]) -> Dict[str, Any]:
         """处理强制停止事件"""
+        logger.warning("Game force stopped by admin")
         if self.state:
             self.state.status = "finished"
             await self.notify_state_changed(True)
@@ -433,6 +480,8 @@ class GuessNumberGame(GameInterface):
                 if player.id == winner:
                     player.wins += 1
                     break
+
+        logger.info("Round %d ended, winner: %s", current_round.round_number, winner or "none")
 
         # 检查游戏是否结束
         if self._check_game_over():
@@ -497,6 +546,8 @@ class GuessNumberGame(GameInterface):
         self.state.rounds.append(new_round)
         self.state.current_round = round_number
 
+        logger.info("Round %d started (range: %d-%d)", round_number, min_num, max_num)
+
         # 发送轮次开始事件
         if send_event:
             await self.notify_state_changed(True)
@@ -521,6 +572,9 @@ class GuessNumberGame(GameInterface):
             self.state.winner = winners[0] if len(winners) == 1 else None
 
             return True
+
+        if self.state.status == "finished":
+            logger.info("Game over, winner: %s", self.state.winner)
 
         return False
 

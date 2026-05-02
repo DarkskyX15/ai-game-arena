@@ -11,6 +11,23 @@ import copy
 from typing import Dict, Any, List, Optional
 
 from aiga_bricks import RendererBase
+from aiga_bricks.utils.markers import (
+    mark_renderer_descriptor,
+    mark_client_actions,
+)
+
+# ========== 调试标记注册 ==========
+
+mark_renderer_descriptor([
+    ("is_my_turn",        "是否我方回合"),
+    ("remaining_guesses", "剩余猜测次数"),
+])
+
+mark_client_actions({
+    "guess": ("game",   {"guess_number": 50}),
+    "ready":         ("system", {}),
+    "leave":         ("system", {}),
+})
 
 
 class GuessNumberRenderer(RendererBase):
@@ -27,6 +44,10 @@ class GuessNumberRenderer(RendererBase):
     async def cleanup(self) -> None:
         """清理资源"""
         pass
+
+    def get_filtered_state(self) -> Dict[str, Any]:
+        """返回当前玩家的过滤后游戏状态"""
+        return self._generate_player_view(self.state)
 
     async def on_state_update(self, is_full: bool, state: Dict[str, Any], version: int) -> None:
         """

@@ -1,7 +1,7 @@
 <template>
   <div class="game-header">
     <div class="game-title">
-      <h1>🎯 猜数字 Pro Plus</h1>
+      <h1>🎯 猜数字 Pro</h1>
       <div class="round-info">
         第 {{ currentRound }}/{{ totalRounds }} 轮
       </div>

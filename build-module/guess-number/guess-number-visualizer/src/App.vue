@@ -168,6 +168,8 @@ const handleGameEvent = (event: CustomEvent) => {
 
 onMounted(() => {
   // 初始获取状态
+  console.log('Initiate Visualizer State');
+
   updateState();
   
   // 添加事件监听

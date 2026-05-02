@@ -135,6 +135,16 @@
         "path": "guess-number-visualizer/dist/visualizer.iife.js",
         "prefix": "guess-number-visualizer/dist/",
         "type": "visualizer_index"
+      },
+      {
+        "path": "guess-number-visualizer/public/assets/fake-icon.png",
+        "prefix": "guess-number-visualizer/public/",
+        "type": "visualizer_asset"
+      },
+      {
+        "path": "guess-number-visualizer/public/fake-style.css",
+        "prefix": "guess-number-visualizer/public/",
+        "type": "visualizer_style"
       }
     ]
   }
