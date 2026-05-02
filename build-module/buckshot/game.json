@@ -1,0 +1,21 @@
+{
+  "type": "buckshot",
+  "name": "Buckshot",
+  "description": "AIGA game module created by Darksky",
+  "module": "buckshot",
+  "version": "1.0.0",
+  "extra": {
+    "author": "Darksky",
+    "license": "All Rights Reserved",
+    "year": "2026"
+  },
+  "config": {},
+  "files": {
+    "backend": ["__init__.py", "server.py"],
+    "client": [
+      {"path": "renderer/renderer.py", "prefix": "renderer/", "type": "renderer"},
+      {"path": "renderer/__init__.py", "prefix": "renderer/", "type": "renderer"},
+      {"path": "visualizer/visualizer.js", "prefix": "visualizer/", "type": "visualizer_index"}
+    ]
+  }
+}
