@@ -57,7 +57,7 @@ class GameInterface(ABC):
         self.send_game_event: Optional[SendGameEventMethod] = None
         
         # 通知 GameSession 移除玩家的回调（由 GameSession 注入）
-        self.on_remove_player: Optional[Callable[[str], Awaitable[None]]] = None
+        self.on_remove_player: Optional[Callable[[str], Awaitable[bool]]] = None
     
     @abstractmethod
     def setup(self, config: Dict[str, Any]) -> Optional[Dict[str, Any]]:

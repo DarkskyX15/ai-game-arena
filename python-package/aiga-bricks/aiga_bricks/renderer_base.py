@@ -11,11 +11,10 @@ Renderer 基类模块
 此模块位于 aiga_bricks，供 aiga_client 和 dev_server 共享使用。
 """
 
+import logging
 from abc import ABC, abstractmethod
 from typing import Dict, Any, Optional, Callable, Awaitable, Protocol
-import logging
-
-logger = logging.getLogger(__name__)
+from aiga_bricks.utils import irelog
 
 
 class CoreProtocol(Protocol):
@@ -66,6 +65,9 @@ class RendererBase(ABC):
         # 由 Core 注入的回调函数
         self._emit_client_event: Optional[Callable[[str, Dict[str, Any]], Awaitable[None]]] = None
         self._send_game_event: Optional[Callable[[str, Dict[str, Any]], Awaitable[None]]] = None
+        # 创建逐实例专属 Logger，子类可选使用 self._logger.info(...)
+        self._logger = irelog(logging.getLogger(type(self).__module__),
+                              "renderer", core.player_id or "")
 
     def set_server_bus_handlers(
         self,
@@ -81,7 +83,7 @@ class RendererBase(ABC):
         """
         self._emit_client_event = emit_client_event
         self._send_game_event = send_game_event
-        logger.debug(f"Server bus handlers injected into {type(self).__name__}")
+        self._logger.debug(f"Server bus handlers injected into {type(self).__name__}")
 
     async def initialize(self) -> None:
         """
@@ -98,7 +100,7 @@ class RendererBase(ABC):
 
         子类可以重写此方法，清理资源
         """
-        logger.debug(f"Cleaned up {type(self).__name__}")
+        self._logger.debug(f"Cleaned up {type(self).__name__}")
 
     # ========== 服务器总线处理函数（由 Core 调用） ==========
 
@@ -156,6 +158,30 @@ class RendererBase(ABC):
         """
         pass
 
+    # ========== 过滤状态 ==========
+
+    @abstractmethod
+    def get_filtered_state(self) -> Dict[str, Any]:
+        """
+        返回针对当前玩家过滤后的游戏状态视图
+
+        子类必须实现。从全量游戏状态中提取/过滤/重组出仅对当前
+        玩家可见的状态数据。
+
+        典型实现：
+            1. 通过 self.state 获取全量状态
+            2. 通过 self.player_id 过滤出当前玩家的视图
+            3. 返回过滤后的字典
+
+        示例（猜数字）：
+            def get_filtered_state(self) -> Dict[str, Any]:
+                return self._generate_player_view(self.state)
+
+        Returns:
+            Dict[str, Any]: 过滤后的玩家视角状态
+        """
+        pass
+
     # ========== 辅助方法（供子类使用） ==========
 
     async def emit_client_event(self, event_type: str, data: Dict[str, Any]) -> None:
@@ -174,7 +200,7 @@ class RendererBase(ABC):
         if self._emit_client_event is None:
             raise RuntimeError("emit_client_event not injected. Call set_server_bus_handlers first.")
         await self._emit_client_event(event_type, data)
-        logger.debug(f"Emitted client event: {event_type}")
+        self._logger.debug(f"Emitted client event: {event_type}")
 
     async def send_game_event(self, event_type: str, data: Dict[str, Any]) -> None:
         """
@@ -192,7 +218,7 @@ class RendererBase(ABC):
         if self._send_game_event is None:
             raise RuntimeError("send_game_event not injected. Call set_server_bus_handlers first.")
         await self._send_game_event(event_type, data)
-        logger.debug(f"Sent game event: {event_type}")
+        self._logger.debug(f"Sent game event: {event_type}")
 
     @property
     def core(self) -> CoreProtocol:
@@ -201,8 +227,13 @@ class RendererBase(ABC):
 
     @property
     def state(self) -> Dict[str, Any]:
-        """获取当前游戏状态"""
+        """获取当前游戏状态（全量）"""
         return self._core.state or {}
+
+    @property
+    def filtered_state(self) -> Dict[str, Any]:
+        """获取过滤后的玩家视角状态"""
+        return self.get_filtered_state()
 
     @property
     def player_id(self) -> str:

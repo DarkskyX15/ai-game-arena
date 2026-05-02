@@ -69,3 +69,11 @@ class {{class_name}}Renderer(RendererBase):
         # if event_type == "action_submit":
         #     await self.send_game_event("action_submit", data)
         pass
+
+    def get_filtered_state(self) -> Dict[str, Any]:
+        """
+        返回针对当前玩家过滤后的游戏状态视图
+
+        TODO: 根据游戏需求实现状态过滤逻辑
+        """
+        return self.state

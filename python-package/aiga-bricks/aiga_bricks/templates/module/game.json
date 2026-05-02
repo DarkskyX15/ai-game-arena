@@ -11,7 +11,7 @@
   },
   "config": {},
   "files": {
-    "backend": ["server.py"],
+    "backend": ["__init__.py", "server.py"],
     "client": [
       {"path": "renderer/renderer.py", "prefix": "renderer/", "type": "renderer"},
       {"path": "renderer/__init__.py", "prefix": "renderer/", "type": "renderer"},

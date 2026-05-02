@@ -5,13 +5,11 @@ Server Logic 运行器
 """
 
 import logging
-import uuid
+import asyncio
 from dataclasses import dataclass, field
 from typing import Dict, Any, List, Optional, Type, TYPE_CHECKING, Callable
 
 from aiga_bricks import GameInterface
-
-from .state_store import StateStore
 
 if TYPE_CHECKING:
     from .renderer_runner import RendererRunner
@@ -20,24 +18,10 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
-class PlayerType:
-    """玩家类型常量"""
-    HUMAN = "human"      # p_ 前缀
-    AGENT = "agent"      # a_ 前缀
-    VIEWER = "viewer"    # v_ 前缀
-
-
-PLAYER_ID_PREFIXES = {
-    PlayerType.HUMAN: "p_",
-    PlayerType.AGENT: "a_",
-    PlayerType.VIEWER: "v_",
-}
-
-
 @dataclass
 class PlayerInfo:
     """玩家信息"""
-    player_id: str            # 唯一标识（带前缀）
+    player_id: str            # 唯一标识（由前端生成）
     nickname: str             # 显示名称
     player_type: str          # "human", "agent", "viewer"
     is_connected: bool = True # 是否在线
@@ -58,22 +42,21 @@ class ServerRunner:
     职责：
     1. 加载和实例化 GameInterface
     2. 管理游戏生命周期
-    3. 管理多个 Player（支持 AI、人类、观看者）
+    3. 管理多个 Player
     4. 发送游戏事件和系统事件到游戏
-    5. 同步状态到 StateStore
+    5. 同步状态到 WebSocket（直接推送 state_sync）
     6. 管理 Renderer 生命周期（通过 RendererRunner）
 
     架构特点：
     - 单 WS 连接，多 Player 共享
-    - player_id 自动生成（带前缀）
-    - 参考后端 GameSession 设计
+    - player_id 由前端生成
+    - 状态同步直接生成 state_sync 消息，不再经过 StateStore
     """
 
     def __init__(
         self,
         game_factory: Callable[[str], GameInterface],
         game_id: str,
-        state_store: StateStore,
         ws_handler: "WebSocketHandler",
         renderer_runner: "RendererRunner"
     ):
@@ -83,13 +66,11 @@ class ServerRunner:
         Args:
             game_factory: GameInterface 工厂函数，签名为 (game_id) -> GameInterface
             game_id: 游戏实例 ID
-            state_store: 状态存储中心
             ws_handler: WebSocketHandler 实例（用于发送消息）
             renderer_runner: RendererRunner 实例（用于管理 Renderer）
         """
         self._game_factory = game_factory
         self._game_id = game_id
-        self._state_store = state_store
         self._ws_handler = ws_handler
         self._renderer_runner = renderer_runner
 
@@ -102,6 +83,13 @@ class ServerRunner:
         # 游戏状态（与后端保持一致：waiting/playing/paused/ended）
         self._status: str = GameStatus.WAITING
 
+        # 状态版本号（简单自增，替代 StateStore）
+        self._state_version: int = 0
+
+        # 添加日志捕获 Handler，将 server_runner 内部日志通过 WS 转发到前端
+        self._log_handler = _ServerLogHandler(self._on_log)
+        logger.addHandler(self._log_handler)
+
         logger.debug(f"ServerRunner initialized for game {game_id}")
 
     # ========== 生命周期管理 ==========
@@ -112,19 +100,12 @@ class ServerRunner:
         return self._status
 
     def _is_initialized(self) -> bool:
-        """检查游戏是否已初始化（状态不是 waiting 或游戏实例存在）"""
+        """检查游戏是否已初始化"""
         return self._game is not None
 
     async def initialize(self, config: Dict[str, Any]) -> bool:
         """
         初始化游戏
-
-        流程：
-        1. 检查是否已初始化
-        2. 实例化 GameInterface
-        3. 注册回调函数
-        4. 调用 game.setup(config)
-        5. 调用 game.initialize()
 
         Args:
             config: 游戏配置
@@ -137,11 +118,9 @@ class ServerRunner:
             return True
 
         try:
-            # 1. 使用工厂函数创建 GameInterface 实例（只传入 game_id）
             self._game = self._game_factory(self._game_id)
             logger.debug(f"Game instance created for {self._game_id}")
 
-            # 2. 调用 game.setup(config) 应用配置
             setup_result = self._game.setup(config)
             if setup_result is not None:
                 logger.error(f"Game setup failed for {self._game_id}: {setup_result}")
@@ -149,13 +128,10 @@ class ServerRunner:
                 return False
             logger.debug(f"Game setup completed for {self._game_id}")
 
-            # 3. 注册回调函数
             self._register_callbacks()
 
-            # 4. 调用 game.initialize()
             await self._game.initialize()
 
-            # 状态保持为 waiting（默认值）
             logger.info(f"Game {self._game_id} initialized successfully")
             return True
 
@@ -167,8 +143,6 @@ class ServerRunner:
     async def start(self) -> bool:
         """
         启动游戏
-
-        触发初始状态同步（全量）
 
         Returns:
             bool: 是否成功启动
@@ -182,16 +156,13 @@ class ServerRunner:
             return False
 
         try:
-            # 发送 start_game 系统事件触发游戏逻辑开始
-            result = await self._game.on_system_event("start_game", {})  # type: ignore
+            result = await self.send_system_event("start_game", {})
             if not result.get("success", True):
                 logger.error(f"Failed to start game logic for {self._game_id}: {result.get('message', 'Unknown error')}")
                 return False
 
-            # 更新状态为 playing
             self._status = GameStatus.PLAYING
 
-            # 触发初始状态同步（全量）
             await self._on_state_changed(is_full=True)
 
             logger.info(f"Game {self._game_id} started")
@@ -204,21 +175,14 @@ class ServerRunner:
     async def stop(self):
         """
         停止游戏
-
-        流程：
-        1. 发送 force_stop 系统事件（如果游戏在 waiting 或 playing 状态）
-        2. 注销回调
-        3. 清理所有 Player 和 Renderer
-        4. 更新状态为 ended
         """
         if self._status == GameStatus.ENDED:
             return
 
         try:
-            # 1. 发送 force_stop 系统事件（如果游戏在 waiting 或 playing 状态）
             if self._game and self._status in [GameStatus.WAITING, GameStatus.PLAYING]:
                 try:
-                    await self._game.on_system_event("force_stop", {
+                    await self.send_system_event("force_stop", {
                         "game_id": self._game_id,
                         "reason": "session_stopped"
                     })
@@ -226,142 +190,138 @@ class ServerRunner:
                 except Exception as e:
                     logger.error(f"Error sending force_stop to game {self._game_id}: {e}")
 
-            # 2. 注销回调
             self._unregister_callbacks()
 
-            # 3. 清理所有 Renderer
             await self._renderer_runner.remove_all_renderers()
 
-            # 4. 清理所有 Player
             self._players.clear()
 
         except Exception as e:
             logger.exception(f"Error stopping game {self._game_id}: {e}")
 
         finally:
-            # 5. 更新状态为 ended
             self._status = GameStatus.ENDED
-            self._game = None
             logger.info(f"Game {self._game_id} stopped")
+
+    def cleanup(self):
+        """
+        清理 ServerRunner 资源（与游戏生命周期无关）。
+
+        移除日志捕获 Handler，避免在 reload 时 Handler 累积。
+        """
+        self._game = None
+        logger.removeHandler(self._log_handler)
 
     # ========== 玩家管理 ==========
 
+    def _get_player_type_from_id(self, player_id: str) -> str:
+        """
+        根据 player_id 前缀自动判断玩家类型
+
+        - a_ 开头: agent (Renderer)
+        - p_ 开头: player (Visualizer Player 模式)
+        - v_ 开头: viewer (Visualizer Viewer 模式)
+        - 其他: 默认为 agent
+        """
+        if player_id.startswith('a_'):
+            return "agent"
+        elif player_id.startswith('p_'):
+            return "player"
+        elif player_id.startswith('v_'):
+            return "viewer"
+        else:
+            return "agent"
+
     async def add_player(
         self,
-        nickname: str,
-        player_type: str = "human"
-    ) -> Optional[str]:
+        player_id: str,
+        nickname: str
+    ) -> bool:
         """
         添加玩家到游戏
 
-        参考后端 GameSession.add_player() 设计
+        player_id 由前端生成，不再由服务端自动生成。
+        player_type 通过 player_id 前缀自动判断。
 
         Args:
+            player_id: 由前端生成的玩家唯一标识
             nickname: 玩家昵称
-            player_type: 玩家类型，决定 player_id 前缀
-                - "human": p_ 前缀
-                - "agent": a_ 前缀
-                - "viewer": v_ 前缀
 
         Returns:
-            str: 生成的 player_id
-            None: 游戏已满或已开始，无法加入
-
-        流程：
-        1. 检查游戏状态（必须为 waiting）
-        2. 检查游戏是否已满
-        3. 生成 player_id（带前缀）
-        4. 创建 PlayerInfo
-        5. 发送 add_player 系统事件给游戏
-        6. 检查游戏逻辑是否接受
-        7. 添加到 players 字典
-        8. 创建对应的 Renderer
+            bool: 是否成功添加
         """
         if not self._game:
             logger.error(f"Cannot add player: game {self._game_id} not initialized")
-            return None
+            return False
 
-        # 1. 检查游戏状态（必须为 waiting）
         if self._status != GameStatus.WAITING:
             logger.warning(f"Cannot add player: game {self._game_id} is not waiting (status={self._status})")
-            return None
+            return False
 
-        # 2. 检查游戏是否已满
         if self._game.is_full():
             logger.warning(f"Cannot add player: game {self._game_id} is full")
-            return None
+            return False
 
-        # 3. 生成 player_id（带前缀）
-        prefix = PLAYER_ID_PREFIXES.get(player_type, "p_")
-        player_id = f"{prefix}{uuid.uuid4().hex[:8]}"
+        if player_id in self._players:
+            logger.warning(f"Player {player_id} already exists")
+            return False
 
-        # 4. 创建 PlayerInfo
+        player_type = self._get_player_type_from_id(player_id)
+
+        try:
+            result = await self.send_system_event("add_player", {
+                "player_id": player_id,
+                "nickname": nickname,
+                "player_type": player_type
+            }, source=player_id)
+
+            if not result.get("success", False):
+                logger.warning(
+                    f"Game logic rejected player {player_id}: {result.get('message', 'Unknown reason')}"
+                )
+                return False
+
+        except Exception as e:
+            logger.exception(f"Error adding player {player_id} to game: {e}")
+            return False
+
         player = PlayerInfo(
             player_id=player_id,
             nickname=nickname,
             player_type=player_type,
             is_connected=True
         )
-
-        # 5. 发送 add_player 系统事件给游戏
-        try:
-            result = await self._game.on_system_event("add_player", {
-                "player_id": player_id,
-                "nickname": nickname
-            })
-
-            # 6. 检查游戏逻辑是否接受
-            if not result.get("success", False):
-                logger.warning(
-                    f"Game logic rejected player {player_id}: {result.get('message', 'Unknown reason')}"
-                )
-                return None
-
-        except Exception as e:
-            logger.exception(f"Error adding player {player_id} to game: {e}")
-            return None
-
-        # 7. 添加到 players 字典
         self._players[player_id] = player
 
-        # 8. 创建对应的 Renderer
-        await self._renderer_runner.create_renderer(player_id)
+        if player_type == "agent":
+            await self._renderer_runner.create_renderer(player_id)
 
         logger.info(f"Player {player_id} ({nickname}) added to game {self._game_id}")
-        return player_id
+        return True
 
     async def disconnect_player(self, player_id: str) -> bool:
         """
         标记玩家为断线状态
-
-        参考后端 GameSession.disconnect_player() 设计
 
         Args:
             player_id: 玩家ID
 
         Returns:
             bool: 是否成功处理
-
-        流程：
-        1. 查找玩家
-        2. 标记 is_connected = False
-        3. 发送 player_disconnect 系统事件给游戏
         """
-        # 1. 查找玩家
         player = self._players.get(player_id)
         if not player:
             logger.warning(f"Disconnect: player {player_id} not found in game {self._game_id}")
             return False
 
-        # 2. 标记为离线
         player.is_connected = False
 
-        # 3. 发送 player_disconnect 系统事件给游戏
         if self._game:
             try:
-                await self._game.on_system_event(
+                await self.send_system_event(
                     "player_disconnect",
-                    {"player_id": player_id}
+                    {"player_id": player_id},
+                    source=player_id
                 )
                 logger.info(f"Player {player_id} disconnected from game {self._game_id}")
                 return True
@@ -371,36 +331,55 @@ class ServerRunner:
 
         return True
 
-    def remove_player(self, player_id: str) -> bool:
+    async def connect_player(self, player_id: str) -> bool:
+        """
+        重新连接玩家（标记为在线）
+
+        Args:
+            player_id: 玩家ID
+
+        Returns:
+            bool: 是否成功处理
+        """
+        player = self._players.get(player_id)
+        if not player:
+            logger.warning(f"Connect: player {player_id} not found in game {self._game_id}")
+            return False
+
+        player.is_connected = True
+        logger.info(f"Player {player_id} reconnected to game {self._game_id}")
+        return True
+
+    async def remove_player(self, player_id: str) -> bool:
         """
         从游戏中移除玩家
-
-        供 GameInterface 回调使用（通过 on_remove_player）
-        仅修改 ServerRunner 自身状态，不调用 GameInterface
 
         Args:
             player_id: 玩家ID
 
         Returns:
             bool: 是否成功移除
-
-        流程：
-        1. 移除对应的 Renderer
-        2. 从 players 字典移除
         """
-        # 1. 移除对应的 Renderer
-        import asyncio
         try:
-            asyncio.create_task(self._renderer_runner.remove_renderer(player_id))
+            await self._renderer_runner.remove_renderer(player_id)
         except Exception as e:
             logger.error(f"Error removing renderer for player {player_id}: {e}")
 
-        # 2. 从 players 字典移除
         if player_id not in self._players:
             logger.warning(f"Remove: player {player_id} not found in game {self._game_id}")
             return False
 
         del self._players[player_id]
+
+        await self._ws_handler.send_message({
+            "type": "game_comm",
+            "payload": {
+                "direction": "C2S",
+                "event_type": "player_left",
+                "source": player_id,
+                "data": {"player_id": player_id}
+            }
+        })
 
         logger.info(f"Player {player_id} removed from game {self._game_id}")
         return True
@@ -410,12 +389,7 @@ class ServerRunner:
         获取所有玩家信息
 
         Returns:
-            List[{
-                "player_id": str,
-                "nickname": str,
-                "player_type": str,
-                "is_connected": bool
-            }]
+            List[{player_id, nickname, player_type, is_connected}]
         """
         return [
             {
@@ -444,12 +418,7 @@ class ServerRunner:
             player_id: 发送事件的玩家标识
             event_type: 事件类型
             data: 事件数据
-
-        流程：
-        1. 验证 player_id 是否存在
-        2. 调用 game.on_game_event(player_id, event_type, data)
         """
-        # 1. 验证 player_id 是否存在
         if player_id not in self._players:
             logger.error(f"Cannot send game event: player {player_id} not found")
             return
@@ -458,19 +427,39 @@ class ServerRunner:
             logger.error(f"Cannot send game event: game not initialized")
             return
 
-        # 2. 调用 game.on_game_event()
         try:
             await self._game.on_game_event(player_id, event_type, data)
-
+            await self._ws_handler.send_message({
+                "type": "game_comm",
+                "payload": {
+                    "direction": "C2S",
+                    "event_type": event_type,
+                    "source": player_id,
+                    "data": data,
+                }
+            })
+            if self._get_player_type_from_id(player_id) == "agent":
+                await self._renderer_runner.send_renderer_comm(
+                    player_id, "C2S", event_type, data
+                )
+            else:
+                await self._ws_handler.send_message({
+                    "type": "visualizer_comm",
+                    "payload": {
+                        "player_id": player_id,
+                        "event_type": event_type,
+                        "data": data,
+                    }
+                })
             logger.debug(f"Game event '{event_type}' from {player_id} handled")
-
         except Exception as e:
             logger.exception(f"Error handling game event from {player_id}: {e}")
 
     async def send_system_event(
         self,
         event_type: str,
-        data: Dict[str, Any]
+        data: Dict[str, Any],
+        source: str = "simulated"
     ) -> Dict[str, Any]:
         """
         发送系统事件到 Server Logic
@@ -481,27 +470,20 @@ class ServerRunner:
 
         Returns:
             游戏逻辑返回的结果
-
-        流程：
-        1. 调用 game.on_system_event(event_type, data)
-        2. 返回结果
         """
-        if not self._game:
-            logger.error(f"Cannot send system event: game not initialized")
-            return {
-                "success": False,
-                "error_code": "GAME_NOT_INITIALIZED",
-                "error_message": "Game not initialized"
-            }
-
         try:
-            # 1. 调用 game.on_system_event()
             result = await self._game.on_system_event(event_type, data)
-
-            # 2. 返回结果
+            await self._ws_handler.send_message({
+                "type": "game_comm",
+                "payload": {
+                    "direction": "C2S",
+                    "event_type": event_type,
+                    "source": source,
+                    "data": data,
+                }
+            })
             logger.debug(f"System event '{event_type}' handled")
             return result
-
         except Exception as e:
             logger.exception(f"Error handling system event {event_type}: {e}")
             return {
@@ -532,7 +514,7 @@ class ServerRunner:
 
         self._game.on_state_changed = self._on_state_changed
         self._game.send_game_event = self._on_send_game_event
-        self._game.on_remove_player = self._on_remove_player
+        self._game.on_remove_player = self.remove_player
 
         logger.debug(f"Callbacks registered for game {self._game_id}")
 
@@ -551,13 +533,8 @@ class ServerRunner:
         """
         游戏状态变化回调
 
-        由 GameInterface 调用，触发状态同步
-
-        流程：
-        1. 获取最新状态：game.get_state()
-        2. 更新 StateStore
-        3. 发送同步消息给 DevTool
-        4. 通知 RendererRunner 更新 Renderer
+        由 GameInterface 调用，触发状态同步。
+        直接构建 state_sync 消息，不再经过 StateStore。
 
         Args:
             is_full: 是否发送全量状态
@@ -566,20 +543,26 @@ class ServerRunner:
             return
 
         try:
-            # 1. 获取最新状态
             new_state = self._game.get_state()
 
-            # 2. 更新 StateStore，获取同步消息
-            sync_message = self._state_store.update_state(new_state, is_full)
+            message = {
+                "type": "state_sync",
+                "payload": {
+                    "game_id": self._game_id,
+                    "status": self._status,
+                    "version": self._state_version,
+                    "players": self.get_players(),
+                    "state": new_state
+                }
+            }
 
-            # 3. 发送给 DevTool
-            await self._ws_handler.send_message(sync_message)
+            self._state_version += 1
 
-            # 4. 通知 RendererRunner
-            version = sync_message["payload"]["version"]
-            await self._renderer_runner.send_state_update(new_state, version, is_full)
+            await self._ws_handler.send_message(message)
 
-            logger.debug(f"State changed for game {self._game_id} (full={is_full})")
+            await self._renderer_runner.send_state_update(new_state, self._state_version)
+
+            logger.debug(f"State changed for game {self._game_id} (version={self._state_version})")
 
         except Exception as e:
             logger.exception(f"Error handling state change for game {self._game_id}: {e}")
@@ -593,22 +576,17 @@ class ServerRunner:
         """
         发送游戏事件回调（S2C）
 
-        由 GameInterface 调用，向指定玩家发送事件
+        由 GameInterface 调用，向指定玩家发送事件。
+        同时通过 game_comm 记录通讯事件。
 
         Args:
             player_id: 目标玩家（"*" 表示广播给所有玩家）
             event_type: 事件类型
             data: 事件数据
-
-        流程：
-        1. 构建 game_event 消息
-        2. 通过 WebSocketHandler 发送给 DevTool
-        3. 通知 RendererRunner 路由给 Renderer
         """
         try:
             target_player_id = None if player_id == "*" else player_id
 
-            # 1. 构建 game_event 消息
             message = {
                 "type": "game_event",
                 "payload": {
@@ -619,27 +597,64 @@ class ServerRunner:
                 }
             }
 
-            # 2. 发送给 DevTool
             await self._ws_handler.send_message(message)
 
-            # 3. 通知 RendererRunner
-            await self._renderer_runner.send_game_event(event_type, data, target_player_id)
+            if target_player_id is None or self._get_player_type_from_id(player_id) == "agent":
+                await self._renderer_runner.send_game_event(event_type, data, target_player_id)
+
+            # 通过 game_comm 记录通讯事件
+            await self._ws_handler.send_message({
+                "type": "game_comm",
+                "payload": {
+                    "direction": "S2C",
+                    "event_type": event_type,
+                    "source": player_id,
+                    "data": data
+                }
+            })
 
             logger.debug(f"Game event '{event_type}' sent to {player_id}")
 
         except Exception as e:
             logger.exception(f"Error sending game event to {player_id}: {e}")
 
-    async def _on_remove_player(self, player_id: str):
+    def _on_log(self, source_type: str, level: str, message: str, timestamp: float) -> None:
         """
-        移除玩家回调
+        日志捕获回调
 
-        由 GameInterface 调用，通知移除指定玩家
-
-        流程：
-        1. 调用 remove_player(player_id)
+        由 CallbackHandler 调用，通过 game_log 转发到 WebSocket。
 
         Args:
-            player_id: 要移除的玩家ID
+            source_type: 来源类型（"server" / "renderer"）
+            level: 日志级别
+            message: 日志消息
+            timestamp: 时间戳
         """
-        self.remove_player(player_id)
+        if not self._ws_handler:
+            return
+
+        asyncio.ensure_future(self._ws_handler.send_message({
+            "type": "game_log",
+            "payload": {
+                "source_type": source_type,
+                "level": level,
+                "message": message,
+                "timestamp": timestamp
+            }
+        }))
+
+
+class _ServerLogHandler(logging.Handler):
+    """将 server_runner 内部日志通过 WS 转发到前端"""
+
+    def __init__(self, on_log_callback):
+        super().__init__()
+        self._on_log = on_log_callback
+        self.setFormatter(logging.Formatter("%(message)s"))
+
+    def emit(self, record):
+        try:
+            self._on_log("runner", record.levelname.lower(),
+                         self.format(record), record.created)
+        except Exception:
+            self.handleError(record)

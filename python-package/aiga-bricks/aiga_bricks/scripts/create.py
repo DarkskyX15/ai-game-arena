@@ -135,9 +135,9 @@ def copy_template(
                 target_path.write_text(rendered, encoding='utf-8')
 
 
-def _to_pascal_case(snake_str: str) -> str:
-    """将 snake_case 转换为 PascalCase"""
-    return ''.join(word.capitalize() for word in snake_str.split('_'))
+def _to_pascal_case(name: str) -> str:
+    """将 snake_case 或 kebab-case 转换为 PascalCase"""
+    return ''.join(word.capitalize() for word in re.split(r'[-_]', name))
 
 
 def _get_package_root() -> Path:
@@ -164,16 +164,20 @@ def _prepare_vue_context(project_name: str, author: str, game_name: str = "") ->
     from datetime import datetime
 
     if project_name:
-        game_type = project_name.replace("@aiga/", "").replace("_", "-")
-        default_game_name = project_name.replace("@aiga/", "").replace("-", " ").title()
+        stripped = project_name.replace("@aiga/", "")
+        game_type = stripped.replace("_", "-")
+        default_game_name = stripped.replace("-", " ").title()
+        class_name = _to_pascal_case(stripped)
     else:
         game_type = "custom-game"
         default_game_name = "Custom Game"
+        class_name = "CustomGame"
 
     return {
         "projectName": project_name,
         "gameName": game_name or default_game_name,
         "gameType": game_type,
+        "className": class_name,
         "author": author,
         "year": str(datetime.now().year)
     }

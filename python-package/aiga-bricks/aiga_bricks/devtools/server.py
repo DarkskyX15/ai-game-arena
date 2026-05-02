@@ -9,10 +9,12 @@ import logging
 import shutil
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Any, Dict, Optional, Type, Callable
+from typing import Any, Dict, List, Optional, Type, Callable
 
-from fastapi import FastAPI, WebSocket
+from fastapi import FastAPI, WebSocket, HTTPException
+from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
+from fastapi.middleware.cors import CORSMiddleware
 
 import aiga_bricks
 from aiga_bricks import GameInterface, RendererBase
@@ -21,7 +23,6 @@ from aiga_bricks.loader import ModuleLoader, get_game_factory, get_export_render
 
 from .renderer_runner import RendererRunner
 from .server_runner import ServerRunner
-from .state_store import StateStore
 from .websocket_handler import WebSocketHandler
 
 logger = logging.getLogger(__name__)
@@ -35,7 +36,6 @@ class DevServer:
     - FastAPI 应用
     - ServerRunner（游戏运行）
     - RendererRunner（Renderer 管理）
-    - StateStore（状态管理）
     - WebSocket 连接
     - 游戏模块加载与重载
 
@@ -43,8 +43,11 @@ class DevServer:
         server = DevServer(
             game_path=Path("./my_game"),
             static_dir="/path/to/frontend",
+            load_js=True,
+            config_path=Path("./.dev.json"),
+            api_prefix="/api",
             host="127.0.0.1",
-            port=8080
+            port=8715
         )
         server.run()
     """
@@ -53,11 +56,11 @@ class DevServer:
         self,
         game_path: Path,
         static_dir: str,
-        load_js: bool = True,
-        config_path: Path = Path("./.dev.json"),
-        api_prefix: str = "/api",
-        host: str = "127.0.0.1",
-        port: int = 8765
+        load_js: bool,
+        config_path: Path,
+        api_prefix: str,
+        host: str,
+        port: int
     ):
         """
         初始化 DevServer
@@ -66,8 +69,8 @@ class DevServer:
             game_path: 游戏包路径
             static_dir: DevTool 前端静态文件目录
             load_js: 是否加载 JavaScript（False 表示使用 HMR 模式）
-            config_path: 开发配置文件路径（默认：./dev.json）
-            api_prefix: API 路由前缀（默认：/api，为空字符串表示无前缀）
+            config_path: 开发配置文件路径
+            api_prefix: API 路由前缀（为空字符串表示无前缀）
             host: 监听地址
             port: 监听端口
         """
@@ -82,6 +85,7 @@ class DevServer:
         # 游戏模块相关（在 _load_game_module 中加载）
         self._game_factory: Optional[Callable[[str], GameInterface]] = None
         self._renderer_class: Optional[Type[RendererBase]] = None
+        self._module_loader: Optional[ModuleLoader] = None
         self._game_type: str = ""
         self._game_config_default: Dict[str, Any] = {}  # game.json 中的默认配置
         self._game_config: Dict[str, Any] = {}  # 合并后的配置
@@ -89,13 +93,15 @@ class DevServer:
         self._files_dir: Optional[Path] = None
 
         # 核心组件（在 startup 中初始化）
-        self._state_store: Optional[StateStore] = None
         self._server_runner: Optional[ServerRunner] = None
         self._renderer_runner: Optional[RendererRunner] = None
         self._websocket_handler: Optional[WebSocketHandler] = None
 
         # FastAPI 应用（在 create_app 中创建）
         self._app: Optional[FastAPI] = None
+
+        # Visualizer 文件列表（在 _load_game_module 中填充）
+        self._visualizer_file_entries: List[Dict[str, str]] = []
 
         logger.debug(f"DevServer initialized for game path {game_path}")
 
@@ -171,7 +177,7 @@ class DevServer:
 
         return config
 
-    async def _load_game_module(self) -> bool:
+    async def _load_game_module(self, reload: bool = False) -> bool:
         """
         加载游戏模块
 
@@ -179,12 +185,18 @@ class DevServer:
         1. 解析 game.json 配置
         2. 清空并创建 temp 目录结构
         3. 复制文件到 temp 目录
-        4. 使用 ModuleLoader 加载模块
+        4. 使用 ModuleLoader 加载/重载模块
         5. 获取 game_factory 和 ExportRenderer
+
+        Args:
+            reload: 是否为重载模式。
 
         Returns:
             bool: 是否成功加载
         """
+        from aiga_bricks.utils.markers import reset_markers
+        reset_markers()
+
         if not self._game_path.exists():
             logger.error(f"Game path not found: {self._game_path}")
             return False
@@ -222,6 +234,7 @@ class DevServer:
 
             # 4. 复制客户端文件 (files.client)
             client_files = config.get("files", {}).get("client", [])
+            self._visualizer_file_entries = []
             for entry in client_files:
                 file_path = entry.get("path", "")
                 file_type = entry.get("type", "")
@@ -237,27 +250,46 @@ class DevServer:
                         dst.parent.mkdir(parents=True, exist_ok=True)
                         shutil.copy2(src, dst)
                 elif file_type.startswith("visualizer"):
-                    # Visualizer 文件复制到 files 目录
                     relative_path = file_path[len(prefix):] if file_path.startswith(prefix) else file_path
                     dst = files_dir / relative_path
                     if src.exists():
                         dst.parent.mkdir(parents=True, exist_ok=True)
                         shutil.copy2(src, dst)
+                    self._visualizer_file_entries.append({
+                        "type": file_type,
+                        "path": relative_path
+                    })
 
-            # 5. 使用 ModuleLoader 加载模块
-            with ModuleLoader(temp_dir) as loader:
-                # 加载 server 模块
-                server_module = loader.load_module("server")
-                self._game_factory = get_game_factory(server_module)
-                if self._game_factory is None:
-                    logger.error("game_factory not found in server module")
+            if not reload:
+                with ModuleLoader(temp_dir) as loader:
+                    server_module = loader.load_module("server")
+                    renderer_module = loader.load_module("renderer")
+                    self._game_factory = get_game_factory(server_module)
+                    if self._game_factory is None:
+                        logger.error("game_factory not found in server module")
+                        return False
+                    self._renderer_class = get_export_renderer(renderer_module)
+                    if self._renderer_class is None:
+                        logger.error("ExportRenderer not found in renderer module")
+                        return False
+                    self._module_loader = loader
+            else:
+                if self._module_loader is None:
+                    logger.error("ModuleLoader not available for reload")
                     return False
-
-                # 加载 renderer 模块
-                renderer_module = loader.load_module("renderer")
+                self._module_loader.reload_all(keep_cache=False)
+                server_module = self._module_loader.get_module("server")
+                renderer_module = self._module_loader.get_module("renderer")
+                if server_module is None or renderer_module is None:
+                    logger.error("Module not found in loader after reload")
+                    return False
+                self._game_factory = get_game_factory(server_module)
                 self._renderer_class = get_export_renderer(renderer_module)
+                if self._game_factory is None:
+                    logger.error("game_factory not found in server module after reload")
+                    return False
                 if self._renderer_class is None:
-                    logger.error("ExportRenderer not found in renderer module")
+                    logger.error("ExportRenderer not found in renderer module after reload")
                     return False
 
             logger.info(f"Loaded game module: {self._game_type} from {self._game_path}")
@@ -285,21 +317,20 @@ class DevServer:
         # 1. 停止当前游戏
         if self._server_runner:
             await self._server_runner.stop()
+            self._server_runner.cleanup()
             self._server_runner = None
 
+        if self._renderer_runner:
+            self._renderer_runner.cleanup()
         self._renderer_runner = None
-        self._state_store = None
 
         # 2. 重新加载游戏模块（内部会重新调用 _load_config() 读取 dev.json）
-        success = await self._load_game_module()
+        success = await self._load_game_module(reload=True)
         if not success:
             logger.error("Failed to reload game module")
             return False
 
         # 3. 重新创建组件
-        self._state_store = StateStore(self._game_id)
-        logger.debug(f"StateStore recreated for game {self._game_id}")
-
         self._renderer_runner = RendererRunner(
             renderer_class=self._renderer_class,
             game_type=self._game_type,
@@ -311,7 +342,6 @@ class DevServer:
         self._server_runner = ServerRunner(
             game_factory=self._game_factory,
             game_id=self._game_id,
-            state_store=self._state_store,
             ws_handler=self._websocket_handler,
             renderer_runner=self._renderer_runner
         )
@@ -353,6 +383,14 @@ class DevServer:
             lifespan=lifespan
         )
 
+        app.add_middleware(
+            CORSMiddleware,
+            allow_origins=["*"],
+            allow_credentials=True,
+            allow_methods=["*"],
+            allow_headers=["*"],
+        )
+
         # 注册路由
         self._register_routes(app)
 
@@ -380,7 +418,52 @@ class DevServer:
         Args:
             app: FastAPI 应用实例
         """
-        # 1. WebSocket 端点（带 API 前缀）
+        from aiga_bricks.utils.markers import get_markers
+
+        # -1. /config — 服务器运行配置
+        @app.get(self._get_api_path("/config"))
+        async def config_endpoint():
+            return {
+                "load_js": self._load_js,
+                "game_type": self._game_type,
+                "game_id": self._game_id,
+                "host": self._host,
+                "port": self._port,
+                "api_prefix": self._api_prefix,
+            }
+
+        # 0. 调试标记 HTTP 端点
+        @app.get(self._get_api_path("/markers"))
+        async def markers_endpoint():
+            info = get_markers()
+            return {
+                "event_descriptor": info.event_descriptor,
+                "server_descriptor": info.server_descriptor,
+                "renderer_descriptor": info.renderer_descriptor,
+                "visualizer_descriptor": info.visualizer_descriptor,
+                "client_actions": {
+                    k: {"group": v[0], "default_data": v[1]}
+                    for k, v in info.client_actions.items()
+                },
+                "game_actions": info.game_actions,
+            }
+
+        # 1. /files/index — 文件列表
+        @app.get(self._get_api_path("/files/index"))
+        async def files_index_endpoint():
+            return {"files": self._visualizer_file_entries}
+
+        # 2. /files/{filepath:path} — 文件服务
+        @app.get(self._get_api_path("/files/{filepath:path}"))
+        async def files_endpoint(filepath: str):
+            if not self._files_dir or not self._files_dir.exists():
+                raise HTTPException(status_code=404, detail="Files directory not found")
+            file_path = self._files_dir / filepath
+            if not file_path.exists() or not file_path.is_file():
+                raise HTTPException(status_code=404, detail="File not found")
+            return FileResponse(str(file_path))
+
+        # 3. WebSocket 端点（带 API 前缀）
         @app.websocket(self._get_api_path("/ws"))
         async def websocket_endpoint(websocket: WebSocket) -> None:
             """WebSocket 连接端点"""
@@ -388,27 +471,6 @@ class DevServer:
                 await self._websocket_handler.handle_connection(websocket)
             else:
                 await websocket.close(code=1011, reason="Server not ready")
-
-        # 2. 静态文件服务 - Visualizer 文件 (/files)
-        # 注意：在 startup 后才挂载，因为 files_dir 在加载模块后才确定
-
-        # 3. 静态文件服务 - DevTool 前端 (/)
-        # 注意：在 startup 后才挂载，确保 /files 先挂载
-
-    def _mount_files_route(self, app: FastAPI) -> None:
-        """
-        挂载 /files 路由（在加载模块后调用）
-
-        Args:
-            app: FastAPI 应用实例
-        """
-        if self._files_dir and self._files_dir.exists():
-            # /files 也添加 API 前缀
-            files_path = self._get_api_path("/files")
-            app.mount(files_path, StaticFiles(directory=self._files_dir), name="files")
-            logger.debug(f"Mounted {files_path} from {self._files_dir}")
-        else:
-            logger.warning(f"Files directory not found: {self._files_dir}")
 
     async def _startup(self) -> None:
         """启动时初始化"""
@@ -424,20 +486,12 @@ class DevServer:
             logger.error("Failed to load game module")
             raise RuntimeError("Game module loading failed")
 
-        # 3. 挂载 /files 路由（现在 files_dir 已确定）
-        if self._app:
-            self._mount_files_route(self._app)
-
-        # 4. 挂载 / 路由（DevTool 前端）- 必须在 /files 之后挂载
+        # 3. 挂载 / 路由（DevTool 前端）
         if self._app and self._static_dir.exists():
             self._app.mount("/", StaticFiles(directory=self._static_dir, html=True), name="static")
             logger.debug(f"Mounted / from {self._static_dir}")
 
-        # 5. 创建 StateStore
-        self._state_store = StateStore(self._game_id)
-        logger.debug(f"StateStore created for game {self._game_id}")
-
-        # 5. 创建 RendererRunner（依赖 ws_handler）
+        # 4. 创建 RendererRunner（依赖 ws_handler）
         self._renderer_runner = RendererRunner(
             renderer_class=self._renderer_class,
             game_type=self._game_type,
@@ -446,23 +500,31 @@ class DevServer:
         )
         logger.debug("RendererRunner created")
 
-        # 6. 创建 ServerRunner（依赖 ws_handler 和 renderer_runner）
+        # 5. 创建 ServerRunner（依赖 ws_handler 和 renderer_runner）
         self._server_runner = ServerRunner(
             game_factory=self._game_factory,
             game_id=self._game_id,
-            state_store=self._state_store,
             ws_handler=self._websocket_handler,
             renderer_runner=self._renderer_runner
         )
         logger.debug(f"ServerRunner created for game {self._game_id}")
 
-        # 7. 设置 RendererRunner 的 server_runner（解决循环引用）
+        # 6. 设置 RendererRunner 的 server_runner（解决循环引用）
         self._renderer_runner.set_server_runner(self._server_runner)
         logger.debug("ServerRunner set in RendererRunner")
 
-        # 8. 注册事件监听器
+        # 7. 注册事件监听器
         self._register_event_listeners()
         logger.debug("Event listeners registered")
+
+        # 8. 激活日志捕获
+        from aiga_bricks.utils import capture_log
+
+        for source_type, runner in [("server", self._server_runner),
+                                      ("renderer", self._renderer_runner)]:
+            if runner and hasattr(runner, "_on_log"):
+                capture_log(source_type, runner._on_log)
+                logger.debug("Log capture activated for '%s'", source_type)
 
         # 9. 初始化游戏
         success = await self._server_runner.initialize(self._game_config)
@@ -479,21 +541,20 @@ class DevServer:
 
         ws = self._websocket_handler
 
-        # 游戏控制
-        ws.add_event_listener("game_start", lambda p: self._server_runner.start())
-        ws.add_event_listener("game_stop", lambda p: self._server_runner.stop())
+        # Renderer 管理
+        ws.add_event_listener("create_renderer", self._handle_create_renderer)
+        ws.add_event_listener("remove_renderer", self._handle_remove_renderer)
+        ws.add_event_listener("control_renderer", self._handle_control_renderer)
+        ws.add_event_listener("request_renderer", self._renderer_runner.handle_request_renderer)
 
-        # 玩家管理
-        ws.add_event_listener("add_player", self._handle_add_player)
-        ws.add_event_listener("remove_player", self._handle_remove_player)
-        ws.add_event_listener("disconnect_player", self._handle_disconnect_player)
+        # Visualizer 管理
+        ws.add_event_listener("connect_visualizer", self._handle_connect_visualizer)
+        ws.add_event_listener("disconnect_visualizer", self._handle_disconnect_visualizer)
 
-        # 事件
+        # 游戏逻辑管理
         ws.add_event_listener("game_event", self._handle_game_event)
-        ws.add_event_listener("system_event", self._handle_system_event)
-
-        # 状态查询
-        ws.add_event_listener("get_state", self._handle_get_state)
+        ws.add_event_listener("request_state", self._handle_request_state)
+        ws.add_event_listener("control_game", self._handle_control_game)
 
         # 心跳
         ws.add_event_listener("ping", self._handle_ping)
@@ -503,44 +564,23 @@ class DevServer:
 
     # ========== 事件处理器 ==========
 
-    async def _handle_add_player(self, payload: Dict[str, Any]) -> None:
-        """处理 add_player 事件"""
+    async def _handle_create_renderer(self, payload: Dict[str, Any]) -> None:
+        """处理 create_renderer 事件"""
+        player_id = payload.get("player_id")
         nickname = payload.get("nickname")
-        player_type = payload.get("player_type", "human")
 
-        if not nickname:
+        if not player_id or not nickname:
             if self._websocket_handler:
-                await self._websocket_handler.send_error("MISSING_FIELD", "nickname is required")
+                await self._websocket_handler.send_error("MISSING_FIELD", "player_id and nickname are required")
             return
 
-        player_id = await self._server_runner.add_player(nickname, player_type)
+        success = await self._server_runner.add_player(player_id, nickname)
 
-        if player_id and self._websocket_handler:
-            # 发送 player_added 响应
-            await self._websocket_handler.send_message({
-                "type": "player_added",
-                "payload": {
-                    "player_id": player_id,
-                    "nickname": nickname,
-                    "player_type": player_type
-                }
-            })
-            # 发送 player_joined 系统事件
-            await self._websocket_handler.send_message({
-                "type": "system_event",
-                "payload": {
-                    "event_type": "player_joined",
-                    "data": {
-                        "player_id": player_id,
-                        "nickname": nickname
-                    }
-                }
-            })
-        elif self._websocket_handler:
-            await self._websocket_handler.send_error("ADD_PLAYER_FAILED", "Failed to add player")
+        if not success and self._websocket_handler:
+            await self._websocket_handler.send_error("CREATE_RENDERER_FAILED", f"Failed to create renderer for {player_id}")
 
-    async def _handle_remove_player(self, payload: Dict[str, Any]) -> None:
-        """处理 remove_player 事件"""
+    async def _handle_remove_renderer(self, payload: Dict[str, Any]) -> None:
+        """处理 remove_renderer 事件"""
         player_id = payload.get("player_id")
 
         if not player_id:
@@ -548,80 +588,167 @@ class DevServer:
                 await self._websocket_handler.send_error("MISSING_FIELD", "player_id is required")
             return
 
-        success = self._server_runner.remove_player(player_id)
+        success = await self._server_runner.remove_player(player_id)
+
+        if not success and self._websocket_handler:
+            await self._websocket_handler.send_error("PLAYER_NOT_FOUND", f"Player {player_id} not found")
+
+    async def _handle_control_renderer(self, payload: Dict[str, Any]) -> None:
+        """处理 control_renderer 事件"""
+        player_id = payload.get("player_id")
+        action = payload.get("action")
+        data = payload.get("data", {})
+
+        if not player_id or not action:
+            if self._websocket_handler:
+                await self._websocket_handler.send_error("MISSING_FIELD", "player_id and action are required")
+            return
+
+        if action == "connect":
+            success = await self._server_runner.connect_player(player_id)
+        elif action == "disconnect":
+            success = await self._server_runner.disconnect_player(player_id)
+        elif action == "act":
+            event_type = data.get("event_type", "")
+            action_data = data.get("data", {})
+            await self._server_runner.send_game_event(player_id, event_type, action_data)
+        else:
+            if self._websocket_handler:
+                await self._websocket_handler.send_error("INVALID_ACTION", f"Unknown action: {action}")
+
+    async def _handle_connect_visualizer(self, payload: Dict[str, Any]) -> None:
+        """处理 connect_visualizer 事件"""
+        player_id = payload.get("player_id")
+        nickname = payload.get("nickname")
+        mode = payload.get("mode", "player")
+
+        if not player_id or not nickname:
+            if self._websocket_handler:
+                await self._websocket_handler.send_error("MISSING_FIELD", "player_id and nickname are required")
+            return
+
+        if mode != "player":
+            logger.debug(f"connect_visualizer: viewer mode, skipping add_player for {player_id}")
+            return
+
+        success = await self._server_runner.add_player(player_id, nickname)
+
+        if not success and self._websocket_handler:
+            await self._websocket_handler.send_error("CONNECT_VISUALIZER_FAILED", f"Failed to connect visualizer for {player_id}")
+            return
 
         if success and self._websocket_handler:
             await self._websocket_handler.send_message({
-                "type": "system_event",
+                "type": "state_sync",
                 "payload": {
-                    "event_type": "player_left",
-                    "data": {"player_id": player_id}
+                    "game_id": self._game_id,
+                    "status": self._server_runner.status,
+                    "version": self._server_runner._state_version,
+                    "players": self._server_runner.get_players(),
+                    "state": self._server_runner.get_state() or {}
                 }
             })
-        elif self._websocket_handler:
-            await self._websocket_handler.send_error("PLAYER_NOT_FOUND", f"Player {player_id} not found")
 
-    async def _handle_disconnect_player(self, payload: Dict[str, Any]) -> None:
-        """处理 disconnect_player 事件"""
+    async def _handle_disconnect_visualizer(self, payload: Dict[str, Any]) -> None:
+        """处理 disconnect_visualizer 事件"""
         player_id = payload.get("player_id")
 
         if not player_id:
             if self._websocket_handler:
                 await self._websocket_handler.send_error("MISSING_FIELD", "player_id is required")
+            return
+
+        if not player_id.startswith("p_"):
+            logger.debug(f"disconnect_visualizer: viewer mode, skipping for {player_id}")
             return
 
         success = await self._server_runner.disconnect_player(player_id)
 
-        if success and self._websocket_handler:
-            await self._websocket_handler.send_message({
-                "type": "system_event",
-                "payload": {
-                    "event_type": "player_disconnected",
-                    "data": {"player_id": player_id}
-                }
-            })
-        elif self._websocket_handler:
+        if not success and self._websocket_handler:
             await self._websocket_handler.send_error("PLAYER_NOT_FOUND", f"Player {player_id} not found")
 
     async def _handle_game_event(self, payload: Dict[str, Any]) -> None:
-        """处理 game_event 事件（C2S）"""
+        """处理 game_event 事件（C2S: Visualizer 发送游戏事件）"""
         player_id = payload.get("player_id")
         event_type = payload.get("event_type")
-        data = payload.get("data", {})
+        event_data = payload.get("data", {})
 
         if not player_id or not event_type:
             if self._websocket_handler:
                 await self._websocket_handler.send_error("MISSING_FIELD", "player_id and event_type are required")
             return
 
-        await self._server_runner.send_game_event(player_id, event_type, data)
+        await self._server_runner.send_game_event(player_id, event_type, event_data)
 
-    async def _handle_system_event(self, payload: Dict[str, Any]) -> None:
-        """处理 system_event 事件"""
-        event_type = payload.get("event_type")
-        data = payload.get("data", {})
-
-        if not event_type:
-            if self._websocket_handler:
-                await self._websocket_handler.send_error("MISSING_FIELD", "event_type is required")
+    async def _handle_request_state(self, payload: Dict[str, Any]) -> None:
+        """处理 request_state 事件"""
+        if not self._websocket_handler:
             return
 
-        result = await self._server_runner.send_system_event(event_type, data)
-
-        if not result.get("success", True) and self._websocket_handler:
-            await self._websocket_handler.send_error(
-                result.get("error_code", "SYSTEM_EVENT_FAILED"),
-                result.get("error_message", "System event failed")
-            )
-
-    async def _handle_get_state(self, payload: Dict[str, Any]) -> None:
-        """处理 get_state 事件"""
         state = self._server_runner.get_state()
-        if state is not None and self._websocket_handler:
-            message = self._state_store.update_state(state, is_full=True)
-            await self._websocket_handler.send_message(message)
-        elif self._websocket_handler:
+        if state is not None:
+            await self._websocket_handler.send_message({
+                "type": "state_response",
+                "payload": {
+                    "game_id": self._game_id,
+                    "status": self._server_runner.status,
+                    "version": self._server_runner._state_version,
+                    "players": self._server_runner.get_players(),
+                    "state": state
+                }
+            })
+        else:
             await self._websocket_handler.send_error("GAME_NOT_INITIALIZED", "Game not initialized")
+
+    async def _handle_control_game(self, payload: Dict[str, Any]) -> None:
+        """处理 control_game 事件"""
+        action = payload.get("action")
+        data = payload.get("data", {})
+
+        if not action:
+            if self._websocket_handler:
+                await self._websocket_handler.send_error("MISSING_FIELD", "action is required")
+            return
+
+        if action == "game_event":
+            # 模拟游戏事件
+            player_id = data.get("player_id")
+            event_type = data.get("event_type")
+            event_data = data.get("data", {})
+
+            if not player_id or not event_type:
+                if self._websocket_handler:
+                    await self._websocket_handler.send_error("MISSING_FIELD", "player_id and event_type are required")
+                return
+
+            await self._server_runner.send_game_event(player_id, event_type, event_data)
+
+        elif action == "system_event":
+            # 系统管理事件
+            event_type = data.get("event_type")
+            event_data = data.get("data", {})
+
+            if not event_type:
+                if self._websocket_handler:
+                    await self._websocket_handler.send_error("MISSING_FIELD", "event_type is required")
+                return
+
+            if event_type == "start_game":
+                await self._server_runner.start()
+                return
+            elif event_type == "force_stop":
+                await self._server_runner.stop()
+                return
+            else:
+                result = await self._server_runner.send_system_event(event_type, event_data)
+                if not result.get("success", True) and self._websocket_handler:
+                    await self._websocket_handler.send_error(
+                        result.get("error_code", "SYSTEM_EVENT_FAILED"),
+                        result.get("error_message", "System event failed")
+                    )
+        else:
+            if self._websocket_handler:
+                await self._websocket_handler.send_error("INVALID_ACTION", f"Unknown action: {action}")
 
     async def _handle_ping(self, payload: Dict[str, Any]) -> None:
         """处理 ping 事件"""
@@ -643,10 +770,9 @@ class DevServer:
         if success:
             if self._websocket_handler:
                 await self._websocket_handler.send_message({
-                    "type": "system_event",
+                    "type": "reloaded",
                     "payload": {
-                        "event_type": "game_reloaded",
-                        "data": {"game_type": self._game_type}
+                        "game_type": self._game_type
                     }
                 })
         else:
@@ -660,12 +786,14 @@ class DevServer:
         # 停止游戏
         if self._server_runner:
             await self._server_runner.stop()
+            self._server_runner.cleanup()
             self._server_runner = None
 
         # 清理其他组件
+        if self._renderer_runner:
+            self._renderer_runner.cleanup()
         self._renderer_runner = None
         self._websocket_handler = None
-        self._state_store = None
 
         logger.info("DevServer shut down")
 
@@ -699,11 +827,6 @@ class DevServer:
     def renderer_runner(self) -> Optional[RendererRunner]:
         """获取 RendererRunner 实例"""
         return self._renderer_runner
-
-    @property
-    def state_store(self) -> Optional[StateStore]:
-        """获取 StateStore 实例"""
-        return self._state_store
 
     @property
     def websocket_handler(self) -> Optional[WebSocketHandler]:

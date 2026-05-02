@@ -149,18 +149,21 @@ class ModuleLoader:
         except ImportError as e:
             raise ModuleLoadError(f"Failed to import {module_path}: {e}")
     
-    def reload_module(self, module_path: str) -> ModuleType:
+    def reload_module(self, module_path: str, *, keep_cache: bool = True) -> ModuleType:
         """
         重新加载指定模块
-        
+
         只能重载通过当前加载器加载的模块。
-        
+
         Args:
             module_path: 模块导入路径
-            
+            keep_cache: 是否保留 sys.modules 缓存。
+                        True  → importlib.reload
+                        False → 从 sys.modules 移除后 importlib.import_module 全新导入
+
         Returns:
             重新加载后的模块
-            
+
         Raises:
             ModuleLoadError: 模块未通过当前加载器加载或重载失败
         """
@@ -169,20 +172,20 @@ class ModuleLoader:
                 f"Module {module_path} was not loaded by this loader. "
                 f"Only modules loaded via load_module() can be reloaded."
             )
-        
+
         # 确保路径在 sys.path 中（仅在 base_path 不为 None 时）
         if not self._active and self.base_path:
             add_to_path(self.base_path)
-        
+
         try:
+            if not keep_cache:
+                self._clear_module_cache(module_path)
             module = sys.modules.get(module_path)
             if module is None:
-                # 模块不在缓存中，重新加载
                 module = importlib.import_module(module_path)
             else:
-                # 重新加载模块
                 module = importlib.reload(module)
-            
+
             # 更新存储的模块引用
             self._loaded_modules[module_path] = module
             return module
@@ -193,28 +196,34 @@ class ModuleLoader:
             if not self._active and self.base_path:
                 remove_from_path(self.base_path)
     
-    def reload_all(self) -> dict:
+    def reload_all(self, *, keep_cache: bool = True) -> dict[str, bool]:
         """
         重新加载所有通过当前加载器加载的模块
-        
+
+        Args:
+            keep_cache: 是否保留 sys.modules 缓存。
+
         Returns:
             重载结果字典 {module_path: success_bool}
         """
         results = {}
-        
+
         # 确保路径在 sys.path 中（仅在 base_path 不为 None 时）
         path_was_added = False
         if not self._active and self.base_path:
             add_to_path(self.base_path)
             path_was_added = True
-        
+
         try:
             for module_path in list(self._loaded_modules.keys()):
                 try:
+                    if not keep_cache:
+                        self._clear_module_cache(module_path)
                     module = sys.modules.get(module_path)
                     if module is not None:
-                        importlib.reload(module)
-                        self._loaded_modules[module_path] = module
+                        self._loaded_modules[module_path] = importlib.reload(module)
+                    else:
+                        self._loaded_modules[module_path] = importlib.import_module(module_path)
                     results[module_path] = True
                 except Exception as e:
                     results[module_path] = False
@@ -222,8 +231,24 @@ class ModuleLoader:
             # 如果上下文未激活且 base_path 不为 None，清理路径
             if path_was_added and self.base_path:
                 remove_from_path(self.base_path)
-        
+
         return results
+
+    @staticmethod
+    def _clear_module_cache(module_path: str) -> None:
+        """
+        从 sys.modules 中清除以 module_path 开头的所有模块
+
+        例如清除 "server" 时会同时移除 "server"、"server.config"、
+        "server.game" 等所有子模块。
+
+        Args:
+            module_path: 要清除的模块前缀
+        """
+        prefix = module_path + "."
+        for key in list(sys.modules.keys()):
+            if key == module_path or key.startswith(prefix):
+                sys.modules.pop(key, None)
     
     def is_loaded(self, module_path: str) -> bool:
         """

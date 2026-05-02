@@ -145,8 +145,8 @@ def main():
     run_parser.add_argument(
         "--port",
         type=int,
-        default=8001,
-        help="Server port (default: 8001)"
+        default=8715,
+        help="Server port (default: 8715)"
     )
     run_parser.add_argument(
         "--host",
@@ -347,12 +347,21 @@ def main():
     args = parser.parse_args()
 
     # 配置日志
-    log_level = logging.DEBUG if args.verbose else logging.INFO
-    logging.basicConfig(
-        level=log_level,
-        format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
+    # root logger 设为 DEBUG 使所有消息可达，级别过滤交给 StreamHandler
+    log_level = logging.DEBUG if args.verbose else logging.ERROR
+    root_logger = logging.getLogger()
+    root_logger.setLevel(logging.DEBUG)
+    console_handler = logging.StreamHandler()
+    console_handler.setLevel(log_level)
+    console_handler.setFormatter(logging.Formatter(
+        "%(asctime)s - %(name)s - %(levelname)s - %(message)s",
         datefmt="%H:%M:%S"
-    )
+    ))
+    root_logger.addHandler(console_handler)
+
+    # 设置 irelog 子 Logger 的控制台级别（与 --verbose 联动）
+    from aiga_bricks.utils import set_ilog_console_level
+    set_ilog_console_level(log_level)
 
     # 如果没有指定子命令，显示帮助
     if args.command is None:

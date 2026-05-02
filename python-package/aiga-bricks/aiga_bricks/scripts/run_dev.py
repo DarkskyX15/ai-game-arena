@@ -6,7 +6,9 @@ CLI run 子命令实现
 
 使用方式：
     from aiga_bricks.scripts.run_dev import run_devserver
-    run_devserver(Path("./my_game"), port=8080)
+    run_devserver(Path("./my_game"), load_js=True, port=8080,
+                  host="127.0.0.1", open_browser=False,
+                  config_path=Path("./.dev.json"), api_prefix="/api")
 """
 
 import logging
@@ -21,12 +23,12 @@ logger = logging.getLogger(__name__)
 
 def run_devserver(
     game_path: Path,
-    load_js: bool = True,
-    port: int = 8001,
-    host: str = "127.0.0.1",
-    open_browser: bool = False,
-    config_path: Path = Path("./.dev.json"),
-    api_prefix: str = "/api"
+    load_js: bool,
+    port: int,
+    host: str,
+    open_browser: bool,
+    config_path: Path,
+    api_prefix: str
 ) -> int:
     """
     run 子命令实现
@@ -94,7 +96,7 @@ if __name__ == "__main__":
 
     parser = argparse.ArgumentParser(description="AIGA DevServer")
     parser.add_argument("game_path", type=Path, help="Path to game package")
-    parser.add_argument("--port", "-p", type=int, default=8080, help="Server port")
+    parser.add_argument("--port", "-p", type=int, default=8715, help="Server port")
     parser.add_argument("--host", "-H", type=str, default="127.0.0.1", help="Server host")
     parser.add_argument("--no-js", action="store_true", help="Disable JS loading (HMR mode)")
     parser.add_argument("--open", "-o", action="store_true", help="Open browser automatically")
@@ -102,17 +104,28 @@ if __name__ == "__main__":
     args = parser.parse_args()
 
     # 配置日志
-    logging.basicConfig(
-        level=logging.INFO,
-        format="%(asctime)s - %(name)s - %(levelname)s - %(message)s"
-    )
+    # root logger 设为 DEBUG 使所有消息可达，级别过滤交给 StreamHandler
+    root_logger = logging.getLogger()
+    root_logger.setLevel(logging.DEBUG)
+    console_handler = logging.StreamHandler()
+    console_handler.setLevel(logging.ERROR)
+    console_handler.setFormatter(logging.Formatter(
+        "%(asctime)s - %(name)s - %(levelname)s - %(message)s"
+    ))
+    root_logger.addHandler(console_handler)
+
+    # 设置 irelog 子 Logger 的控制台级别
+    from aiga_bricks.utils import set_ilog_console_level
+    set_ilog_console_level(logging.ERROR)
 
     exit_code = run_devserver(
         game_path=args.game_path,
         load_js=not args.no_js,
         port=args.port,
         host=args.host,
-        open_browser=args.open
+        open_browser=args.open,
+        config_path=Path("./.dev.json"),
+        api_prefix="/api"
     )
 
     exit(exit_code)

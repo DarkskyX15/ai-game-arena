@@ -1,14 +1,26 @@
 import { defineConfig } from 'vite';
 import vue from '@vitejs/plugin-vue';
-import { resolve } from 'path';
 
 // https://vitejs.dev/config/
 export default defineConfig({
   plugins: [vue()],
+  server: {
+    proxy: {
+      '/api': {
+        target: 'http://localhost:8715',
+        changeOrigin: true,
+        ws: true
+      },
+      '/assets': {
+        target: 'http://localhost:8715',
+        changeOrigin: true
+      }
+    }
+  },
   build: {
     lib: {
-      entry: resolve(__dirname, 'src/visualizer.ts'),
-      name: '{{gameName}}Visualizer',
+      entry: 'src/visualizer.ts',
+      name: '{{className}}Visualizer',
       fileName: 'visualizer',
       formats: ['iife']
     },

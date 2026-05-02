@@ -5,10 +5,12 @@ Renderer 运行器
 """
 
 import logging
+import asyncio
 from dataclasses import dataclass
 from typing import Any, Dict, Optional, Type, TYPE_CHECKING
 
 from aiga_bricks import RendererBase
+from aiga_bricks.utils import capture_ilog
 
 if TYPE_CHECKING:
     from .server_runner import ServerRunner
@@ -110,6 +112,10 @@ class RendererRunner:
         # player_id -> RendererInstance
         self._renderers: Dict[str, RendererInstance] = {}
 
+        # 添加日志捕获 Handler，将 renderer_runner 内部日志通过 WS 转发到前端
+        self._log_handler = _RendererLogHandler(self._on_log)
+        logger.addHandler(self._log_handler)
+
         logger.debug("RendererRunner initialized")
 
     def set_server_runner(self, server_runner: "ServerRunner") -> None:
@@ -168,10 +174,13 @@ class RendererRunner:
                 send_game_event=lambda event_type, data: self._send_game_event(player_id, event_type, data)
             )
 
-            # 5. 调用 initialize
+            # 5. 注册逐实例日志回调（在 initialize 之前，以捕获初始化期间的日志）
+            capture_ilog("renderer", player_id, self._on_log)
+
+            # 6. 调用 initialize
             await renderer.initialize()
 
-            # 6. 添加到字典
+            # 7. 添加到字典
             instance = RendererInstance(
                 player_id=player_id,
                 renderer=renderer,
@@ -252,13 +261,21 @@ class RendererRunner:
         for player_id in player_ids:
             await self.remove_renderer(player_id)
 
+    def cleanup(self):
+        """
+        清理 RendererRunner 资源（与游戏生命周期无关）。
+
+        移除日志捕获 Handler，避免在 reload 时 Handler 累积。
+        """
+        logger.removeHandler(self._log_handler)
+
     # ========== 供 ServerRunner 调用的通知方法 ==========
 
     async def send_state_update(
         self,
         state: Dict[str, Any],
-        version: int,
-        is_full: bool
+        version: int = 0,
+        is_full: bool = True
     ) -> None:
         """
         通知所有 Renderer 状态更新
@@ -273,6 +290,14 @@ class RendererRunner:
         for instance in self._renderers.values():
             try:
                 await instance.renderer.on_state_update(is_full, state, version)
+
+                await self.send_renderer_comm(
+                    player_id=instance.player_id,
+                    direction="S2C",
+                    event_type="state_update",
+                    data={"is_full": is_full, "version": version, "state": state}
+                )
+                await self.send_renderer_response(instance.player_id)
             except Exception as e:
                 logger.exception(
                     f"Error sending state update to renderer {instance.player_id}: {e}"
@@ -295,20 +320,34 @@ class RendererRunner:
             target_player_id: 目标玩家ID，None 表示广播给所有 Renderer
         """
         if target_player_id is None:
-            # 广播给所有 Renderer
             for instance in self._renderers.values():
                 try:
                     await instance.renderer.on_game_event(event_type, data)
+
+                    await self.send_renderer_comm(
+                        player_id=instance.player_id,
+                        direction="S2C",
+                        event_type=event_type,
+                        data=data
+                    )
+                    await self.send_renderer_response(instance.player_id)
                 except Exception as e:
                     logger.exception(
                         f"Error sending game event to renderer {instance.player_id}: {e}"
                     )
         else:
-            # 单播给指定 Renderer
             instance = self._renderers.get(target_player_id)
             if instance:
                 try:
                     await instance.renderer.on_game_event(event_type, data)
+
+                    await self.send_renderer_comm(
+                        player_id=target_player_id,
+                        direction="S2C",
+                        event_type=event_type,
+                        data=data
+                    )
+                    await self.send_renderer_response(target_player_id)
                 except Exception as e:
                     logger.exception(
                         f"Error sending game event to renderer {target_player_id}: {e}"
@@ -318,39 +357,74 @@ class RendererRunner:
                     f"Cannot send game event to {target_player_id}: renderer not found"
                 )
 
-    # ========== 供 WebSocketHandler 事件监听调用的方法 ==========
+    # ========== Renderer 通讯事件转发 ==========
 
-    async def on_state_update(
+    async def send_renderer_comm(
         self,
-        is_full: bool,
-        state: Dict[str, Any],
-        version: int
-    ) -> None:
-        """
-        状态更新回调（来自 WebSocketHandler 事件监听）
-
-        Args:
-            is_full: 是否全量更新
-            state: 游戏状态
-            version: 状态版本
-        """
-        await self.send_state_update(state, version, is_full)
-
-    async def on_game_event(
-        self,
+        player_id: str,
+        direction: str,
         event_type: str,
-        data: Dict[str, Any],
-        target_player_id: Optional[str]
+        data: Dict[str, Any]
     ) -> None:
         """
-        游戏事件回调（来自 WebSocketHandler 事件监听）
+        转发 Renderer 通讯事件到 DevTool
 
         Args:
+            player_id: 关联的玩家ID
+            direction: 通讯方向（C2S / S2C）
             event_type: 事件类型
             data: 事件数据
-            target_player_id: 目标玩家ID，None 表示广播
         """
-        await self.send_game_event(event_type, data, target_player_id)
+        message = {
+            "type": "renderer_comm",
+            "payload": {
+                "player_id": player_id,
+                "direction": direction,
+                "event_type": event_type,
+                "data": data
+            }
+        }
+        await self._ws_handler.send_message(message)
+
+    async def send_renderer_response(self, player_id: str) -> None:
+        """
+        发送指定 Renderer 的过滤后状态到前端
+
+        Args:
+            player_id: 玩家ID
+        """
+        instance = self._renderers.get(player_id)
+        if not instance:
+            logger.warning(f"Cannot send renderer_response: renderer {player_id} not found")
+            return
+
+        try:
+            filtered_state = instance.renderer.filtered_state
+            await self._ws_handler.send_message({
+                "type": "renderer_response",
+                "payload": {
+                    "player_id": player_id,
+                    "filtered_state": filtered_state
+                }
+            })
+            logger.debug(f"renderer_response sent for {player_id}")
+        except Exception as e:
+            logger.exception(f"Error sending renderer_response for {player_id}: {e}")
+
+    async def handle_request_renderer(self, payload: Dict[str, Any]) -> None:
+        """
+        处理来自前端的 request_renderer 请求
+
+        由 WebSocketHandler 事件分发机制调用。
+
+        Args:
+            payload: 包含 player_id 的字典
+        """
+        player_id = payload.get("player_id")
+        if not player_id:
+            logger.warning("request_renderer without player_id")
+            return
+        await self.send_renderer_response(player_id)
 
     # ========== Renderer 回调（注入到 Renderer） ==========
 
@@ -361,9 +435,9 @@ class RendererRunner:
         data: Dict[str, Any]
     ) -> None:
         """
-        向客户端总线发布事件
+        向 DevTool 发布 Renderer 客户端事件
 
-        由 Renderer 调用，发送到 DevTool（通过 WebSocket）
+        由 Renderer 调用，通过 WebSocket 发送到前端
 
         Args:
             player_id: 发起事件的 Renderer 对应的 player_id
@@ -371,7 +445,7 @@ class RendererRunner:
             data: 事件数据
         """
         message = {
-            "type": "client_event",
+            "type": "renderer_client",
             "payload": {
                 "player_id": player_id,
                 "event_type": event_type,
@@ -381,9 +455,9 @@ class RendererRunner:
 
         try:
             await self._ws_handler.send_message(message)
-            logger.debug(f"Client event '{event_type}' from {player_id} emitted")
+            logger.debug(f"Renderer client event '{event_type}' from {player_id} emitted")
         except Exception as e:
-            logger.exception(f"Error emitting client event from {player_id}: {e}")
+            logger.exception(f"Error emitting renderer client event from {player_id}: {e}")
 
     async def _send_game_event(
         self,
@@ -408,5 +482,55 @@ class RendererRunner:
         try:
             await self._server_runner.send_game_event(player_id, event_type, data)
             logger.debug(f"Game event '{event_type}' from renderer {player_id} sent to server")
+
+            await self.send_renderer_comm(
+                player_id=player_id,
+                direction="C2S",
+                event_type=event_type,
+                data=data
+            )
         except Exception as e:
             logger.exception(f"Error sending game event from renderer {player_id}: {e}")
+
+    def _on_log(self, source_type: str, lid: Optional[str], level: str, message: str, timestamp: float) -> None:
+        """
+        日志捕获回调
+
+        由 LidCallbackHandler 调用，通过 renderer_log 转发到 WebSocket。
+
+        Args:
+            source_type: 来源类型（"renderer" / "runner"）
+            lid: 实例 ID（renderer_id），None 表示非逐实例日志
+            level: 日志级别
+            message: 日志消息
+            timestamp: 时间戳
+        """
+        if not self._ws_handler:
+            return
+
+        asyncio.ensure_future(self._ws_handler.send_message({
+            "type": "renderer_log",
+            "payload": {
+                "source_type": source_type,
+                "level": level,
+                "message": message,
+                "timestamp": timestamp,
+                "renderer_id": lid
+            }
+        }))
+
+
+class _RendererLogHandler(logging.Handler):
+    """将 renderer_runner 内部日志通过 WS 转发到前端"""
+
+    def __init__(self, on_log_callback):
+        super().__init__()
+        self._on_log = on_log_callback
+        self.setFormatter(logging.Formatter("%(message)s"))
+
+    def emit(self, record):
+        try:
+            self._on_log("runner", None, record.levelname.lower(),
+                         self.format(record), record.created)
+        except Exception:
+            self.handleError(record)
