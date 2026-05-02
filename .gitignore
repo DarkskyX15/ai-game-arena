@@ -9,3 +9,5 @@ __pycache__/
 
 temp/
 *.dev.json
+
+game-maker/game-maker.yaml
