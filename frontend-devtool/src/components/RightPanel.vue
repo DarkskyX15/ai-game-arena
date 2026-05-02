@@ -9,36 +9,31 @@
           <div class="content-column left-column">
             <!-- 上部：服务端通讯事件列表 -->
             <div class="left-top-section">
-              <div class="section-header">服务端通讯事件列表</div>
-              <div class="event-list-section">
-                <div class="event-list-wrapper">
-                  <div class="event-list-compact">
-                    <div v-for="event in serverEvents" :key="event.id" class="event-card"
-                      :class="event.direction.toLowerCase()" @click="selectedEvent = event">
-                      <div class="event-card-header">
-                        <span class="event-type">{{ event.type }}</span>
-                        <span class="event-time">{{ formatTime(event.timestamp) }}</span>
-                      </div>
-                      <div class="event-card-preview">{{ getEventPreview(event) }}</div>
-                    </div>
-                  </div>
-                </div>
-                <div class="event-detail-panel" v-if="selectedEvent">
-                  <highlightjs language="json" :code="JSON.stringify(selectedEvent, null, 2)" />
-                </div>
-                <div class="event-detail-placeholder" v-else>单击卡片展示完整消息包体内容</div>
-              </div>
+              <EventInspector
+                title="服务端事件列表"
+                :events="inspectorEvents"
+              />
             </div>
 
-            <!-- 下部：Server 控制台输出 -->
+            <!-- 下部：控制台输出（标签页切换） -->
             <div class="left-bottom-section">
-              <div class="section-header">Server 控制台输出</div>
-              <div class="console-output">
-                <div v-for="(log, index) in consoleLogs" :key="index" class="log-line">
-                  <span class="log-time">{{ formatTime(log.timestamp) }}</span>
-                  <span class="log-level" :class="log.level">{{ log.level.toUpperCase() }}</span>
-                  <span class="log-message">{{ log.message }}</span>
-                </div>
+              <div class="log-tabs-header">
+                <LogTab
+                  v-for="tab in logTabs"
+                  :key="tab.key"
+                  :label="tab.label"
+                  :is-active="activeLogTab === tab.key"
+                  :log-count="getLogCount(tab.key)"
+                  @click="activeLogTab = tab.key"
+                />
+              </div>
+              <div class="log-viewer-container">
+                <KeepAlive>
+                  <LogViewer v-if="activeLogTab === 'game'" :logs="wsStore.gameLogs" key="game" />
+                  <LogViewer v-else-if="activeLogTab === 'server'" :logs="wsStore.serverLogs" key="server" />
+                  <LogViewer v-else-if="activeLogTab === 'renderer'" :logs="wsStore.rendererLogs" key="renderer" />
+                  <LogViewer v-else-if="activeLogTab === 'devserver'" :logs="wsStore.devServerLogs" key="devserver" />
+                </KeepAlive>
               </div>
             </div>
           </div>
@@ -47,15 +42,14 @@
           <div class="content-column right-column">
             <!-- 上部：管理 API 模拟 -->
             <div class="right-top-section">
-              <div class="section-header">管理 API 模拟 (SystemEvent)</div>
+              <div class="section-header">事件模拟</div>
               <div class="api-simulator-content">
                 <div class="api-left">
-                  <div class="api-type-list">
-                    <div v-for="type in eventTypes" :key="type" class="api-type-item"
-                      :class="{ active: selectedEventType === type }" @click="selectedEventType = type">
-                      {{ type }}
-                    </div>
-                  </div>
+                  <GroupedList
+                    v-model="selectedEventType"
+                    :items="eventTypes"
+                    @update:model-value="updateSelectedGroup"
+                  />
                 </div>
                 <div class="api-right">
                   <div class="api-editor">
@@ -64,43 +58,19 @@
                   <div class="api-actions">
                     <button class="action-btn" @click="sendEvent">发送</button>
                   </div>
-                  <div class="api-shortcuts">
-                    <div class="shortcuts-title">快捷操作</div>
-                    <div class="shortcuts-list">
-                      <button class="shortcut-btn" @click="loadPreset('default')">默认</button>
-                      <button class="shortcut-btn" @click="loadPreset('empty')">清空</button>
-                    </div>
-                  </div>
                 </div>
               </div>
             </div>
 
             <!-- 下部：Server 状态可视化 -->
             <div class="right-bottom-section">
-              <div class="section-header">Server 状态可视化</div>
-              <div class="state-visualization">
-                <div class="state-left">
-                  <div class="state-info">
-                    <div class="info-row">
-                      <span class="label">GameID:</span>
-                      <span class="value">{{ gameState.gameId }}</span>
-                    </div>
-                    <div class="info-row">
-                      <span class="label">Status:</span>
-                      <span class="value">{{ gameState.status }}</span>
-                    </div>
-                    <div class="info-row">
-                      <span class="label">Players:</span>
-                      <span class="value">{{ gameState.players.length }}</span>
-                    </div>
-                  </div>
-                </div>
-                <div class="state-right">
-                  <div class="state-json-panel">
-                    <highlightjs language="json" :code="JSON.stringify(gameState, null, 2)" />
-                  </div>
-                </div>
-              </div>
+              <StateInspector
+                title="服务端游戏状态"
+                refreshable
+                @refresh="wsStore.requestState()"
+                :info-data="serverStateInfoData"
+                :state-data="wsStore.gameState?.state"
+              />
             </div>
           </div>
         </div>
@@ -110,73 +80,182 @@
 </template>
 
 <script setup lang="ts">
-import { ref, watch } from 'vue';
-import type { DevEvent, GameState } from '@/types';
+import { ref, watch, computed } from 'vue';
+import { useWebSocketStore } from '@/stores/websocket';
 import CodeMirrorEditor from './CodeMirrorEditor.vue';
+import LogViewer from './LogViewer.vue';
+import LogTab from './LogTab.vue';
+import GroupedList from './GroupedList.vue';
+import EventInspector, { type InspectorEvent } from './EventInspector.vue';
+import StateInspector from './StateInspector.vue';
+import { DevEvent } from '@/types';
 
-const selectedEvent = ref<DevEvent | null>(null);
-const selectedEventType = ref('add_player');
-const eventData = ref('{}');
-
-const eventTypes = ['add_player', 'start_game', 'kick_player', 'pause_game', 'resume_game'];
-
-const serverEvents = ref<DevEvent[]>([
-  { id: '1', type: 'player_joined', direction: 'S2C', timestamp: Date.now(), data: { playerId: 'p1' } },
-  { id: '2', type: 'game_started', direction: 'S2C', timestamp: Date.now() - 1000, data: {} },
-  { id: '3', type: 'player_action', direction: 'C2S', timestamp: Date.now() - 2000, data: { action: 'move' } },
-  { id: '4', type: 'error', direction: 'Error', timestamp: Date.now() - 3000, data: { message: 'Invalid move' } },
-]);
-
-const gameState = ref<GameState>({
-  gameId: 'game-001',
-  status: 'playing',
-  players: [
-    { id: 'p1', nickname: 'Player 1' },
-    { id: 'p2', nickname: 'Player 2' }
-  ],
-  config: {}
-});
-
-const consoleLogs = ref([
-  { timestamp: Date.now(), level: 'info', message: 'Server started' },
-  { timestamp: Date.now() - 1000, level: 'info', message: 'Player 1 joined' },
-  { timestamp: Date.now() - 2000, level: 'warn', message: 'Waiting for players...' },
-  { timestamp: Date.now() - 3000, level: 'error', message: 'Connection timeout' },
-]);
-
-function formatTime(timestamp: number): string {
-  return new Date(timestamp).toLocaleTimeString();
+// 事件类型定义
+interface EventTypeItem {
+  key: string;
+  label: string;
+  group: 'system' | 'game' | 'custom';
 }
 
-function getEventPreview(event: DevEvent): string {
-  if (event.data && Object.keys(event.data).length > 0) {
-    const preview = JSON.stringify(event.data).slice(0, 50);
-    return preview.length >= 50 ? preview + '...' : preview;
+const wsStore = useWebSocketStore();
+
+const selectedEventType = ref('start_game');
+const selectedEventGroup = ref<'system' | 'game' | 'custom'>('system');
+const eventData = ref('{}');
+
+// server_descriptor 驱动的状态速查数据
+const serverStateInfoData = computed(() => {
+  const baseData: Record<string, string | number> = {
+    GameID: wsStore.gameState?.game_id || '-',
+    Status: wsStore.gameState?.status || '-',
+    Version: wsStore.gameState?.version ?? 0,
+    Players: wsStore.gameState?.players?.length || 0,
+  };
+  const desc = wsStore.markers?.server_descriptor;
+  if (desc) {
+    const state = wsStore.gameState?.state ?? {};
+    for (const [key, label] of desc) {
+      const val = state[key];
+      if (val !== undefined && val !== null) {
+        baseData[label] = typeof val === 'object' ? JSON.stringify(val) : String(val);
+      } else {
+        baseData[label] = '-';
+      }
+    }
   }
-  return '{}';
+  return baseData;
+});
+
+// 将 gameCommEvents 转换为 InspectorEvent 格式
+const inspectorEvents = computed<InspectorEvent[]>(() => {
+  return wsStore.gameCommEvents.map(event => ({
+    id: event.id,
+    title: event.type,
+    subtitle: getSubtitle(event),
+    timestamp: event.timestamp,
+    direction: event.direction,
+    data: event.data,
+  }));
+});
+
+function getSubtitle(event: DevEvent): string {
+  if (!event.source) return '-';
+  else {
+    let prefix = 'Err ';
+    if (event.direction === 'S2C') prefix = 'to ';
+    else if (event.direction === 'C2S') prefix = 'from ';
+    return prefix + event.source;
+  }
+}
+
+// 日志标签页
+const activeLogTab = ref<'game' | 'server' | 'renderer' | 'devserver'>('game');
+const logTabs = [
+  { key: 'game' as const, label: 'GameLogic' },
+  { key: 'server' as const, label: 'ServerRunner' },
+  { key: 'renderer' as const, label: 'RendererRunner' },
+  { key: 'devserver' as const, label: 'DevServer' },
+];
+
+function getLogCount(tabKey: string): number {
+  switch (tabKey) {
+    case 'game':
+      return wsStore.gameLogs.length;
+    case 'server':
+      return wsStore.serverLogs.length;
+    case 'renderer':
+      return wsStore.rendererLogs.length;
+    case 'devserver':
+      return wsStore.devServerLogs.length;
+    default:
+      return 0;
+  }
+}
+
+const BUILTIN_SYSTEM_EVENTS: EventTypeItem[] = [
+  { key: 'start_game', label: 'start_game', group: 'system' },
+  { key: 'force_stop', label: 'force_stop', group: 'system' },
+  { key: 'force_pause', label: 'force_pause', group: 'system' },
+  { key: 'force_end', label: 'force_end', group: 'system' },
+  { key: 'add_player', label: 'add_player', group: 'system' },
+  { key: 'kick_player', label: 'kick_player', group: 'system' },
+  { key: 'player_disconnect', label: 'player_disconnect', group: 'system' },
+];
+
+const CUSTOM_GAME_EVENT: EventTypeItem = { key: 'custom', label: 'custom', group: 'custom' };
+
+// 事件类型列表（系统内置 + markers game_actions + custom）
+const eventTypes = computed<EventTypeItem[]>(() => {
+  const gameActions = wsStore.markers?.game_actions;
+  if (gameActions) {
+    const gameEvents: EventTypeItem[] = Object.keys(gameActions).map(key => ({
+      key,
+      label: key,
+      group: 'game' as const,
+    }));
+    return [...BUILTIN_SYSTEM_EVENTS, ...gameEvents, CUSTOM_GAME_EVENT];
+  }
+  return [...BUILTIN_SYSTEM_EVENTS, CUSTOM_GAME_EVENT];
+});
+
+// 根据选中的 key 获取 group
+function updateSelectedGroup(key: string) {
+  const item = eventTypes.value.find(t => t.key === key);
+  if (item) {
+    selectedEventGroup.value = item.group;
+  }
 }
 
 function sendEvent() {
-  console.log('Sending event:', selectedEventType.value, eventData.value);
-}
-
-function loadPreset(preset: string) {
-  if (preset === 'default') {
-    eventData.value = JSON.stringify({ playerId: 'p1', nickname: 'Player' }, null, 2);
-  } else if (preset === 'empty') {
-    eventData.value = '{}';
+  try {
+    const data = JSON.parse(eventData.value);
+    if (selectedEventGroup.value === 'system') {
+      wsStore.controlGame('system_event', { event_type: selectedEventType.value, data });
+    } else if (selectedEventGroup.value === 'game') {
+      wsStore.controlGame('game_event', data);
+    } else {
+      wsStore.controlGame('game_event', data);
+    }
+  } catch (e) {
+    console.error('[RightPanel] JSON parse error:', e);
   }
 }
 
-// 初始化默认数据
-watch(selectedEventType, (type) => {
-  if (type === 'add_player') {
-    eventData.value = JSON.stringify({ playerId: '', nickname: '' }, null, 2);
+function applyEventDefault(type: string) {
+  const gameActions = wsStore.markers?.game_actions;
+  if (gameActions && gameActions[type]) {
+    eventData.value = JSON.stringify({
+      player_id: '',
+      event_type: type,
+      data: gameActions[type],
+    }, null, 2);
+    return;
+  }
+  if (type === 'start_game') {
+    eventData.value = JSON.stringify({}, null, 2);
+  } else if (type === 'force_stop') {
+    eventData.value = JSON.stringify({ reason: '' }, null, 2);
+  } else if (type === 'force_pause') {
+    eventData.value = JSON.stringify({}, null, 2);
+  } else if (type === 'force_end') {
+    eventData.value = JSON.stringify({ reason: '' }, null, 2);
+  } else if (type === 'add_player') {
+    eventData.value = JSON.stringify({ player_id: '', nickname: '' }, null, 2);
   } else if (type === 'kick_player') {
-    eventData.value = JSON.stringify({ playerId: '' }, null, 2);
+    eventData.value = JSON.stringify({ player_id: '' }, null, 2);
+  } else if (type === 'player_disconnect') {
+    eventData.value = JSON.stringify({ player_id: '' }, null, 2);
+  } else if (type === 'update_config') {
+    eventData.value = JSON.stringify({ config: {} }, null, 2);
+  } else if (type === 'custom') {
+    eventData.value = JSON.stringify({ player_id: '', event_type: '', data: {} }, null, 2);
   } else {
     eventData.value = '{}';
   }
+}
+
+watch(selectedEventType, (type) => {
+  applyEventDefault(type);
 }, { immediate: true });
 </script>
 
@@ -238,13 +317,34 @@ watch(selectedEventType, (type) => {
 }
 
 .left-bottom-section {
-  height: 30%;
-  max-height: 200px;
-  min-height: 120px;
+  height: 45%;
+  max-height: 350px;
+  min-height: 180px;
   display: flex;
   flex-direction: column;
   overflow: hidden;
   flex-shrink: 0;
+}
+
+/* 日志标签页 */
+.log-tabs-header {
+  display: flex;
+  gap: var(--space-xs);
+  padding: var(--space-xs) 0;
+  border-bottom: 1px solid var(--color-border-default);
+  flex-shrink: 0;
+}
+
+/* 日志查看器容器 */
+.log-viewer-container {
+  flex: 1;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.log-viewer-container :deep(.console-output) {
+  height: 100%;
 }
 
 /* 右栏布局 */
@@ -280,152 +380,12 @@ watch(selectedEventType, (type) => {
   margin-bottom: var(--space-sm);
 }
 
-/* 事件列表区域 */
-.event-list-section {
-  display: flex;
-  flex: 1;
-  gap: var(--space-sm);
-  overflow: hidden;
-}
-
-.event-list-wrapper {
-  width: 40%;
-  overflow: hidden;
-  display: flex;
-  flex-direction: column;
-}
-
-.event-list-compact {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-xs);
-  overflow-y: auto;
-  flex: 1;
-}
-
-.event-card {
-  padding: var(--space-md);
-  background-color: var(--color-bg-card);
-  cursor: pointer;
-  transition: background-color var(--duration-fast), color var(--duration-fast);
-  border-left: 3px solid transparent;
-}
-
-.event-card:hover {
-  background-color: var(--color-secondary);
-}
-
-.event-card.s2c {
-  border-left-color: var(--color-info);
-}
-
-.event-card.c2s {
-  border-left-color: var(--color-success);
-}
-
-.event-card.error {
-  border-left-color: var(--color-error);
-}
-
-.event-card-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: var(--space-xs);
-}
-
-.event-type {
-  color: var(--color-text-primary);
-  font-weight: var(--font-weight-bold);
-  font-size: var(--font-size-sm);
-}
-
-.event-time {
-  color: var(--color-text-secondary);
-  font-size: var(--font-size-xs);
-}
-
-.event-card-preview {
-  color: var(--color-text-muted);
-  font-size: var(--font-size-xs);
-  font-family: monospace;
-  margin-bottom: var(--space-xs);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-/* 事件详情面板 */
-.event-detail-panel {
-  width: 60%;
-  background-color: var(--color-bg-card);
-  overflow: auto;
-  padding: var(--space-md);
-}
-
-.event-detail-panel :deep(pre) {
-  margin: 0;
-  white-space: pre;
-  min-width: max-content;
-}
-
-.event-detail-placeholder {
-  width: 60%;
-  background-color: var(--color-bg-card);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--color-text-muted);
-  font-size: var(--font-size-sm);
+/* 事件检查器 */
+.left-top-section :deep(.event-inspector) {
+  height: 100%;
 }
 
 /* 控制台输出 */
-.console-output {
-  flex: 1;
-  overflow-y: auto;
-  font-family: monospace;
-  font-size: var(--font-size-sm);
-  background-color: var(--color-bg-card);
-  padding: var(--space-md);
-}
-
-.log-line {
-  display: flex;
-  gap: var(--space-sm);
-  padding: var(--space-xs) 0;
-  border-bottom: 1px solid var(--color-border-default);
-}
-
-.log-time {
-  color: var(--color-text-secondary);
-  font-size: var(--font-size-xs);
-  flex-shrink: 0;
-}
-
-.log-level {
-  font-weight: var(--font-weight-bold);
-  font-size: var(--font-size-xs);
-  flex-shrink: 0;
-  width: 30px;
-  text-align: center;
-}
-
-.log-level.info {
-  color: var(--color-info);
-}
-
-.log-level.warn {
-  color: var(--color-warning);
-}
-
-.log-level.error {
-  color: var(--color-error);
-}
-
-.log-message {
-  color: var(--color-text-primary);
-}
-
 /* API 模拟器 */
 .api-simulator-content {
   display: flex;
@@ -441,30 +401,9 @@ watch(selectedEventType, (type) => {
   flex-direction: column;
 }
 
-.api-type-list {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-xs);
-  overflow-y: auto;
+.api-left :deep(.grouped-list) {
   flex: 1;
-}
-
-.api-type-item {
-  padding: var(--space-sm) var(--space-md);
-  background-color: var(--color-bg-card);
-  cursor: pointer;
-  font-size: var(--font-size-sm);
-  transition: background-color var(--duration-fast), color var(--duration-fast);
-  border-left: 3px solid transparent;
-}
-
-.api-type-item:hover {
-  background-color: var(--color-secondary);
-}
-
-.api-type-item.active {
-  background-color: var(--color-primary);
-  border-left-color: var(--color-border-accent);
+  overflow-y: auto;
 }
 
 .api-right {
@@ -537,57 +476,8 @@ watch(selectedEventType, (type) => {
   background-color: var(--color-secondary);
 }
 
-/* 状态可视化 */
-.state-visualization {
-  display: flex;
-  flex: 1;
-  gap: var(--space-sm);
-  overflow: hidden;
-}
-
-.state-left {
-  width: 30%;
-  overflow: hidden;
-}
-
-.state-info {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-xs);
-}
-
-.info-row {
-  display: flex;
-  justify-content: space-between;
-  padding: var(--space-sm) 0;
-  border-bottom: 1px solid var(--color-border-default);
-  font-size: var(--font-size-sm);
-}
-
-.info-row .label {
-  color: var(--color-text-secondary);
-}
-
-.info-row .value {
-  color: var(--color-text-primary);
-  font-weight: var(--font-weight-normal);
-}
-
-.state-right {
-  width: 70%;
-  overflow: hidden;
-}
-
-.state-json-panel {
-  background-color: var(--color-bg-card);
+/* 状态检查器 */
+.right-bottom-section :deep(.state-inspector) {
   height: 100%;
-  overflow: auto;
-  padding: var(--space-md);
-}
-
-.state-json-panel :deep(pre) {
-  margin: 0;
-  white-space: pre;
-  min-width: max-content;
 }
 </style>

@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia';
 import { ref, computed } from 'vue';
 import type { VisualizerInstance, DevEvent } from '@/types';
+import type { VisualizerObject } from '@/composables/visualizerTypes';
 
 export const useVisualizerTabsStore = defineStore('visualizerTabs', () => {
   // ============================================
@@ -12,6 +13,12 @@ export const useVisualizerTabsStore = defineStore('visualizerTabs', () => {
 
   /** 当前激活的实例 ID */
   const activeInstanceId = ref<string>('');
+
+  /** 共享游戏状态（所有 Visualizer 实例逻辑上相同） */
+  const gameState = ref<any>({});
+
+  /** VisualizerObject 引用表（key=instanceId, value=桥接对象） */
+  const _visualizerObjects = new Map<string, VisualizerObject>();
 
   // ============================================
   // Getters
@@ -45,16 +52,6 @@ export const useVisualizerTabsStore = defineStore('visualizerTabs', () => {
       mode,
       gameId: '',
       events: [],
-      state: {
-        gameId: '',
-        playerId: '',
-        mode: mode,
-      },
-      board: [
-        ['', '', ''],
-        ['', '', ''],
-        ['', '', ''],
-      ],
     };
 
     instances.value.push(newInstance);
@@ -125,12 +122,29 @@ export const useVisualizerTabsStore = defineStore('visualizerTabs', () => {
   }
 
   /**
-   * 更新游戏面板
+   * 按 playerId 路由添加事件到 Visualizer 实例
+   *
+   * 由 websocket store 在收到 game_event (S2C) 时调用。
+   * - targetPlayerId 为 null 时：广播到所有实例
+   * - targetPlayerId 为具体值时：仅路由到 playerId 匹配的实例
    */
-  function updateBoard(id: string, board: string[][]): void {
-    const instance = instances.value.find(inst => inst.id === id);
-    if (instance) {
-      instance.board = board;
+  function addEventByPlayerId(targetPlayerId: string | null, event: DevEvent): void {
+    if (targetPlayerId === null) {
+      for (const inst of instances.value) {
+        inst.events.push(event);
+        if (inst.events.length > 1000) {
+          inst.events.shift();
+        }
+      }
+    } else {
+      for (const inst of instances.value) {
+        if (inst.playerId === targetPlayerId) {
+          inst.events.push(event);
+          if (inst.events.length > 1000) {
+            inst.events.shift();
+          }
+        }
+      }
     }
   }
 
@@ -140,14 +154,37 @@ export const useVisualizerTabsStore = defineStore('visualizerTabs', () => {
   function clearAll(): void {
     instances.value = [];
     activeInstanceId.value = '';
+    gameState.value = {};
+    _visualizerObjects.clear();
   }
 
   /**
-   * 初始化默认实例（如果没有实例）
+   * 批量同步游戏状态到所有 Visualizer 实例
    */
-  function initDefaultIfEmpty(): void {
-    if (instances.value.length === 0) {
-      addInstance('default', '默认 Visualizer', 'player');
+  function updateGameState(payload: { game_id: string; state: any; version?: number }): void {
+    const { game_id, state } = payload;
+    gameState.value = state;
+    for (const inst of instances.value) {
+      inst.gameId = game_id;
+    }
+  }
+
+  function registerVisualizerObject(id: string, obj: VisualizerObject): void {
+    _visualizerObjects.set(id, obj);
+  }
+
+  function unregisterVisualizerObject(id: string): void {
+    _visualizerObjects.delete(id);
+  }
+
+  function forEachVisualizerObject(
+    fn: (id: string, playerId: string, obj: VisualizerObject) => void
+  ): void {
+    for (const inst of instances.value) {
+      const obj = _visualizerObjects.get(inst.id);
+      if (obj) {
+        fn(inst.id, inst.playerId, obj);
+      }
     }
   }
 
@@ -155,12 +192,13 @@ export const useVisualizerTabsStore = defineStore('visualizerTabs', () => {
     // State
     instances,
     activeInstanceId,
-    
+    gameState,
+
     // Getters
     activeInstance,
     instanceCount,
     hasInstances,
-    
+
     // Actions
     addInstance,
     removeInstance,
@@ -168,8 +206,11 @@ export const useVisualizerTabsStore = defineStore('visualizerTabs', () => {
     getInstance,
     updateInstance,
     addEvent,
-    updateBoard,
+    addEventByPlayerId,
     clearAll,
-    initDefaultIfEmpty,
+    updateGameState,
+    registerVisualizerObject,
+    unregisterVisualizerObject,
+    forEachVisualizerObject,
   };
 });

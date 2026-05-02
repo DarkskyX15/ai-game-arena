@@ -13,9 +13,24 @@ export default defineConfig({
     port: 5173,
     proxy: {
       '/api': {
-        target: 'http://localhost:8001',
-        changeOrigin: true
+        target: 'http://localhost:8715',
+        changeOrigin: true,
+        ws: true
       }
     }
-  }
+  },
+  build: {
+    rollupOptions: {
+      output: {
+        entryFileNames: 'assets/[name].js',
+        chunkFileNames: 'assets/[name]-[hash].js',
+        assetFileNames: (assetInfo) => {
+          if (assetInfo.name === 'index.css') {
+            return 'assets/[name].[ext]'
+          }
+          return 'assets/[name]-[hash].[ext]'
+        },
+      },
+    },
+  },
 });

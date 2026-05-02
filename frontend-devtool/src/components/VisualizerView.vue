@@ -4,21 +4,12 @@
       <!-- 上栏 - Visualizer 预览独占 -->
       <div class="top-section">
         <div class="preview-container">
-          <div class="preview-wrapper">
-            <div class="preview-content">
-              <div class="game-board">
-                <div class="board-row" v-for="row in 3" :key="row">
-                  <div class="board-cell" v-for="col in 3" :key="col">
-                    {{ getCellContent(row, col) }}
-                  </div>
-                </div>
-              </div>
-              <div class="game-info">
-                <p>当前玩家: {{ currentPlayer }}</p>
-                <p>游戏状态: {{ gameStatus }}</p>
-              </div>
-            </div>
+          <div v-if="bridgeStatus === 'loading'" class="loading-hint">加载 Visualizer...</div>
+          <div v-else-if="bridgeStatus === 'error'" class="error-hint">
+            加载失败: {{ bridgeError }}
+            <button class="action-btn" @click="reloadVisualizer">重试</button>
           </div>
+          <div ref="containerRef" class="visualizer-container" />
         </div>
       </div>
 
@@ -26,32 +17,23 @@
       <div class="bottom-section">
         <!-- 左栏 - 状态控制 -->
         <div class="bottom-column control-column">
-          <div class="section-header">Visualizer 状态控制</div>
+          <div class="section-header">状态信息</div>
           <div class="control-content">
             <div class="control-left">
-              <div class="control-actions-top">
-                <button class="action-btn" @click="resetVisualizer">重置</button>
-                <button class="action-btn" @click="pauseVisualizer">暂停</button>
-                <button class="action-btn" @click="resumeVisualizer">继续</button>
-              </div>
               <div class="control-info">
-                <div class="info-row">
-                  <span class="label">GameID:</span>
-                  <span class="value">{{ instanceData?.gameId || '-' }}</span>
-                </div>
-                <div class="info-row">
-                  <span class="label">PlayerID:</span>
-                  <span class="value">{{ instanceData?.playerId || '-' }}</span>
-                </div>
-                <div class="info-row">
-                  <span class="label">Mode:</span>
-                  <span class="value">{{ instanceData?.mode || '-' }}</span>
+                <div v-for="(value, key) in visualizerStateInfoData" :key="key" class="info-row">
+                  <span class="info-key">{{ key }}:</span>
+                  <span class="info-value">{{ value }}</span>
                 </div>
               </div>
             </div>
             <div class="control-right">
-              <div class="state-json-panel">
-                <highlightjs language="json" :code="JSON.stringify(instanceData?.state || {}, null, 2)" />
+              <div v-if="wsStore.fileList.length === 0" class="file-list-empty">暂无文件</div>
+              <div v-else class="file-list-body">
+                <div v-for="(entry, index) in wsStore.fileList" :key="index" class="file-row">
+                  <a class="file-path" :href="FILES_URL + entry.path" target="_blank">{{ entry.path }}</a>
+                  <span class="file-type-tag" :class="'tag-' + entry.type.replace('visualizer_', '')">{{ entry.type }}</span>
+                </div>
               </div>
             </div>
           </div>
@@ -59,23 +41,10 @@
 
         <!-- 右栏 - 通讯事件列表 -->
         <div class="bottom-column events-column">
-          <div class="section-header">Visualizer 通讯事件列表</div>
-          <div class="event-content">
-            <div class="event-list-wrapper">
-              <div class="event-list">
-                <div v-for="event in instanceData?.events || []" :key="event.id" class="event-item"
-                  :class="[event.direction.toLowerCase(), { active: selectedEvent?.id === event.id }]" @click="selectedEvent = event">
-                  <span class="event-name">{{ event.type }}</span>
-                </div>
-              </div>
-            </div>
-            <div class="event-detail-wrapper">
-              <div class="event-detail-panel" v-if="selectedEvent">
-                <highlightjs language="json" :code="JSON.stringify(selectedEvent, null, 2)" />
-              </div>
-              <div class="event-detail-placeholder" v-else>选择事件查看详情</div>
-            </div>
-          </div>
+          <EventInspector
+            title="通讯事件列表"
+            :events="formattedEvents"
+          />
         </div>
       </div>
     </div>
@@ -83,62 +52,126 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed } from 'vue';
-import { useVisualizerTabsStore } from '@/stores/visualizerTabs';
-import type { DevEvent } from '@/types';
+import { ref, computed, watch, onUnmounted } from 'vue'
+import { useVisualizerTabsStore } from '@/stores/visualizerTabs'
+import { useWebSocketStore } from '@/stores/websocket'
+import { useVisualizerBridge } from '@/composables/useVisualizerBridge'
+import type { DevEvent } from '@/types'
+import type { InspectorEvent } from './EventInspector.vue'
+import type { VisualizerContext } from '@/composables/visualizerTypes'
+import EventInspector from './EventInspector.vue'
+import { FILES_URL } from '@/config/api'
 
-// Props
 const props = defineProps<{
   instanceId: string;
-}>();
+}>()
 
-// Store
-const visualizerStore = useVisualizerTabsStore();
+const visualizerStore = useVisualizerTabsStore()
+const wsStore = useWebSocketStore()
+const { status: bridgeStatus, error: bridgeError, load, cleanup: cleanupBridge } = useVisualizerBridge()
 
-// 获取当前实例数据
-const instanceData = computed(() => visualizerStore.getInstance(props.instanceId));
+const containerRef = ref<HTMLDivElement | null>(null)
 
-// 本地状态（每个实例独立）
-const selectedEvent = ref<DevEvent | null>(null);
+const instanceData = computed(() => visualizerStore.getInstance(props.instanceId))
 
-// 当前玩家和游戏状态（从实例数据派生）
-const currentPlayer = computed(() => {
-  // 这里可以根据实际游戏逻辑从 instanceData 中提取
-  return 'X';
-});
+const visualizerContext = computed<VisualizerContext>(() => ({
+  gameId: instanceData.value?.gameId || '',
+  gameType: wsStore.gameState?.game_id?.replace('dev-', '') || '',
+  playerId: instanceData.value?.playerId || null,
+  mode: instanceData.value?.mode || 'viewer',
+  getState: () => ({
+    state: visualizerStore.gameState,
+    version: wsStore.gameState?.version || 0,
+  }),
+  sendGameEvent: async (eventType: string, data: any) => {
+    wsStore.sendGameEvent(instanceData.value?.playerId || '', eventType, data)
+  },
+  getBlob: async (filename: string) => {
+    const resp = await fetch(`${FILES_URL}${filename}`)
+    if (!resp.ok) return null
+    const blob = await resp.blob()
+    return URL.createObjectURL(blob)
+  },
+}))
 
-const gameStatus = computed(() => {
-  return 'playing';
-});
-
-// 游戏面板（从实例数据获取）
-const board = computed(() => {
-  return instanceData.value?.board || [
-    ['', '', ''],
-    ['', '', ''],
-    ['', '', ''],
-  ];
-});
-
-function getCellContent(row: number, col: number): string {
-  return board.value[row - 1]?.[col - 1] || '';
+async function loadVisualizer() {
+  if (!containerRef.value) return
+  visualizerStore.unregisterVisualizerObject(props.instanceId)
+  cleanupBridge()
+  const obj = await load(containerRef.value, visualizerContext.value)
+  if (obj) {
+    visualizerStore.registerVisualizerObject(props.instanceId, obj)
+  }
 }
 
-function resetVisualizer() {
-  console.log(`[Visualizer ${props.instanceId}] Resetting...`);
-  visualizerStore.updateBoard(props.instanceId, [
-    ['', '', ''],
-    ['', '', ''],
-    ['', '', ''],
-  ]);
+function reloadVisualizer() {
+  loadVisualizer()
 }
 
-function pauseVisualizer() {
-  console.log(`[Visualizer ${props.instanceId}] Pausing...`);
-}
+watch([() => props.instanceId, containerRef], () => {
+  loadVisualizer()
+}, { immediate: true })
 
-function resumeVisualizer() {
-  console.log(`[Visualizer ${props.instanceId}] Resuming...`);
+onUnmounted(() => {
+  visualizerStore.unregisterVisualizerObject(props.instanceId)
+  cleanupBridge()
+})
+
+const visualizerStateInfoData = computed(() => {
+  const baseData: Record<string, string | number> = {
+    GameID: instanceData.value?.gameId || '-',
+    PlayerID: instanceData.value?.playerId || '-',
+    Mode: instanceData.value?.mode || '-',
+  }
+  const desc = wsStore.markers?.visualizer_descriptor
+  if (desc) {
+    const state = visualizerStore.gameState
+    for (const [key, label] of desc) {
+      const val = state[key]
+      if (val !== undefined && val !== null) {
+        baseData[label] = typeof val === 'object' ? JSON.stringify(val) : String(val)
+      } else {
+        baseData[label] = '-'
+      }
+    }
+  }
+  return baseData
+})
+
+const formattedEvents = computed<InspectorEvent[]>(() => {
+  return (instanceData.value?.events || []).map((event: DevEvent) => ({
+    id: event.id,
+    title: event.type,
+    subtitle: getEventPreview(event),
+    timestamp: event.timestamp,
+    direction: event.direction as 'C2S' | 'S2C' | 'Error',
+    data: event.data,
+  }))
+})
+
+function getEventPreview(event: DevEvent): string {
+  const desc = wsStore.markers?.event_descriptor
+  if (desc && desc[event.type]) {
+    const fields = desc[event.type]
+    const parts = fields
+      .map(f => {
+        if (f.startsWith('$')) {
+          const key = f.slice(1)
+          const val = event.data?.[key]
+          return val !== undefined ? val : f
+        }
+        return f
+      })
+      .filter(v => v !== undefined && v !== null)
+    if (parts.length > 0) {
+      return parts.map(String).join(' ')
+    }
+  }
+  if (event.data && Object.keys(event.data).length > 0) {
+    const preview = JSON.stringify(event.data).slice(0, 50)
+    return preview.length >= 50 ? preview + '...' : preview
+  }
+  return '-'
 }
 </script>
 
@@ -168,59 +201,31 @@ function resumeVisualizer() {
 .preview-container {
   width: 100%;
   height: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
   background-color: var(--color-bg-container);
   border-radius: var(--radius-md);
   overflow: hidden;
 }
 
-.preview-wrapper {
+.visualizer-container {
+  position: relative;
   width: 100%;
   height: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
 }
 
-.preview-content {
-  text-align: center;
+.loading-hint,
+.error-hint {
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-}
-
-.game-board {
-  display: grid;
-  grid-template-columns: repeat(3, 80px);
-  grid-template-rows: repeat(3, 80px);
-  gap: var(--space-xs);
-  margin-bottom: var(--space-lg);
-  background-color: var(--color-secondary);
-  padding: var(--space-xs);
-  border-radius: var(--radius-md);
-}
-
-.board-cell {
-  background-color: var(--color-bg-base);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: var(--font-size-xl);
-  font-weight: var(--font-weight-bold);
-  color: var(--color-text-primary);
-  border-radius: var(--radius-sm);
-}
-
-.game-info {
-  color: var(--color-text-primary);
+  height: 100%;
+  color: var(--color-text-secondary);
   font-size: var(--font-size-md);
+  gap: var(--space-md);
 }
 
-.game-info p {
-  margin: var(--space-xs) 0;
+.error-hint {
+  color: var(--color-danger);
 }
 
 /* 下栏 */
@@ -259,89 +264,6 @@ function resumeVisualizer() {
   flex-shrink: 0;
 }
 
-/* 事件内容区域 */
-.event-content {
-  display: flex;
-  flex: 1;
-  gap: var(--space-sm);
-  overflow: hidden;
-}
-
-.event-list-wrapper {
-  width: 40%;
-  overflow: hidden;
-}
-
-.event-list {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-xs);
-  overflow-y: auto;
-  height: 100%;
-}
-
-.event-item {
-  padding: var(--space-sm) var(--space-md);
-  background-color: var(--color-bg-card);
-  cursor: pointer;
-  transition: background-color var(--duration-fast), color var(--duration-fast);
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  font-size: var(--font-size-sm);
-  border-left: 3px solid transparent;
-}
-
-.event-item:hover {
-  background-color: var(--color-secondary);
-}
-
-.event-item.active {
-  background-color: var(--color-primary);
-}
-
-.event-item.c2s {
-  border-left-color: var(--color-info);
-}
-
-.event-item.s2c {
-  border-left-color: var(--color-success);
-}
-
-.event-name {
-  font-weight: var(--font-weight-normal);
-}
-
-.event-detail-wrapper {
-  width: 60%;
-  overflow: hidden;
-}
-
-.event-detail-panel {
-  background-color: var(--color-bg-card);
-  padding: var(--space-md);
-  height: 100%;
-  overflow: auto;
-}
-
-.event-detail-panel pre {
-  font-size: var(--font-size-sm);
-  color: var(--color-text-primary);
-  margin: 0;
-  white-space: pre;
-  min-width: max-content;
-}
-
-.event-detail-placeholder {
-  background-color: var(--color-bg-card);
-  height: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--color-text-muted);
-  font-size: var(--font-size-md);
-}
-
 /* 状态控制 */
 .control-content {
   display: flex;
@@ -355,24 +277,79 @@ function resumeVisualizer() {
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  padding-right: var(--space-sm);
+  border-right: 1px solid var(--color-border-default);
 }
 
 .control-right {
   width: 60%;
-  overflow: hidden;
+  overflow-y: auto;
 }
 
-.state-json-panel {
+.file-list-empty {
+  padding: var(--space-lg);
+  color: var(--color-text-secondary);
+  text-align: center;
+  font-size: var(--font-size-sm);
+}
+
+.file-list-body {
+  display: flex;
+  flex-direction: column;
+  
+}
+
+.file-row {
+  display: flex;
+  align-items: center;
+  padding: var(--space-xs) var(--space-sm);
+  margin: var(--space-xs) 0;
+  border-bottom: 1px solid var(--color-border-default);
   background-color: var(--color-bg-card);
-  height: 100%;
-  overflow: auto;
-  padding: var(--space-md);
 }
 
-.state-json-panel :deep(pre) {
-  margin: 0;
-  white-space: pre;
-  min-width: max-content;
+.file-row:last-child {
+  border-bottom: none;
+}
+
+.file-path {
+  font-family: 'Courier New', monospace;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  margin-right: var(--space-md);
+  text-decoration: none;
+  flex: 1 0 auto;
+}
+
+.file-path:hover {
+  text-decoration: underline;
+}
+
+.file-type-tag {
+  font-size: var(--font-size-xs);
+  padding: var(--space-xs) var(--space-sm);
+  border: 1px solid var(--color-border-default);
+  border-radius: var(--radius-sm);
+  background-color: var(--color-bg-panel);
+  color: var(--color-text-primary);
+  overflow: hidden;
+  flex: 0 1 100px;
+  text-align: center;
+}
+
+.tag-index {
+  border-color: var(--color-warning);
+}
+
+.tag-style {
+  border-color: var(--color-info);
+}
+
+.tag-asset {
+  border-color: var(--color-success);
 }
 
 .control-info {
@@ -389,22 +366,13 @@ function resumeVisualizer() {
   font-size: var(--font-size-sm);
 }
 
-.info-row .label {
+.info-row .info-key {
   color: var(--color-text-secondary);
 }
 
-.info-row .value {
+.info-row .info-value {
   color: var(--color-text-primary);
-  font-weight: var(--font-weight-normal);
-}
-
-.control-actions-top {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-sm);
-  padding-bottom: var(--space-md);
-  margin-bottom: var(--space-sm);
-  border-bottom: 1px solid var(--color-border-default);
+  font-weight: var(--font-weight-bold);
 }
 
 .action-btn {

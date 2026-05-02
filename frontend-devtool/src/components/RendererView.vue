@@ -3,70 +3,68 @@
     <div class="view-content">
       <!-- 左栏 -->
       <div class="content-column left-column">
-        <!-- 上部：客户端事件观察 -->
+        <!-- 上部：客户端事件观察/模拟 -->
         <div class="left-top-section">
-          <div class="section-header">客户端事件观察</div>
-          <div class="event-filter-section">
-            <div class="filter-desc">选择一个或多个事件类型标签以在列表中排除该事件</div>
-            <div class="event-type-selector">
-              <span v-for="type in eventTypes" :key="type" class="type-tag"
-                :class="{ excluded: excludedTypes.has(type) }" @click="toggleExcludeType(type)">
-                {{ type }}
-              </span>
-            </div>
+          <!-- 标题栏带切换按钮 -->
+          <div class="section-header-with-toggle">
+            <span class="section-title">客户端事件</span>
+            <button class="toggle-btn" @click="toggleClientEventMode">
+              {{ clientEventMode === 'observe' ? '切换到发送' : '切换到接收' }}
+            </button>
           </div>
-          <div class="event-observer">
-            <div class="event-list-small">
-              <div v-for="event in displayedEvents" :key="event.id" class="event-item-small"
-                @click="selectedEvent = event">
-                {{ event.type }}
+
+          <!-- 观察模式：使用 EventInspector -->
+          <div v-if="clientEventMode === 'observe'" class="client-event-observe">
+            <EventInspector
+              title=""
+              :events="formattedClientEvents"
+              :initial-event-list-scroll-top="clientEvtListScrollTop"
+              :initial-event-detail-scroll-top="clientEvtDetailScrollTop"
+              :initial-selected-id="clientEvtSelectedId"
+              @scroll="onClientEventInspectorScroll"
+              @update:selected-id="onClientEvtSelectedId"
+            />
+          </div>
+
+          <!-- 模拟模式：使用 GroupedList + CodeMirrorEditor -->
+          <div v-else class="client-event-simulate">
+            <div class="simulate-content">
+              <div class="simulate-left">
+                <GroupedList
+                  v-model="selectedClientEventType"
+                  :items="clientEventTypes"
+                />
               </div>
-            </div>
-            <div class="event-detail">
-              <highlightjs v-if="selectedEvent" language="json" :code="JSON.stringify(selectedEvent, null, 2)" />
-              <div v-else class="placeholder">选中事件的信息展示</div>
+              <div class="simulate-right">
+                <div class="simulate-editor">
+                  <CodeMirrorEditor v-model="clientEventData" language="json" />
+                </div>
+                <div class="simulate-actions">
+                  <button class="action-btn secondary" @click="resetClientEventData">重置</button>
+                  <button class="action-btn" @click="sendClientEvent">发送</button>
+                </div>
+              </div>
             </div>
           </div>
         </div>
 
         <!-- 中部：Renderer 的状态 -->
         <div class="left-middle-section">
-          <div class="section-header">Renderer 的状态</div>
-          <div class="state-container">
-            <div class="state-left">
-              <div class="state-basic">
-                <div class="info-row">
-                  <span class="label">PlayerID:</span>
-                  <span class="value">{{ instanceData?.playerId || '-' }}</span>
-                </div>
-                <div class="info-row">
-                  <span class="label">GameID:</span>
-                  <span class="value">{{ instanceData?.gameId || '-' }}</span>
-                </div>
-                <div class="info-row">
-                  <span class="label">Mode:</span>
-                  <span class="value">{{ instanceData?.mode || '-' }}</span>
-                </div>
-              </div>
-              <div class="state-filtered">
-                <highlightjs language="json" :code="JSON.stringify(instanceData?.filteredState || {}, null, 2)" />
-              </div>
-            </div>
-            <div class="state-right">
-              <div class="state-full">
-                <highlightjs language="json" :code="JSON.stringify(instanceData?.rendererState || {}, null, 2)" />
-              </div>
-            </div>
-          </div>
+          <StateInspector
+            title="Renderer 状态显示"
+            :info-data="stateInfoData"
+            :state-data="instanceData?.filteredState"
+            refreshable
+            @refresh="handleRefreshFilteredState"
+          />
         </div>
 
-        <!-- 下部：Renderer 状态控制 -->
+        <!-- 下部：Renderer 连接控制 -->
         <div class="left-bottom-section">
-          <div class="section-header">Renderer 状态控制</div>
+          <div class="section-header">Renderer 连接控制</div>
           <div class="control-buttons">
             <button class="control-btn" @click="disconnect">断开连接</button>
             <button class="control-btn" @click="reconnect">重新连接</button>
-            <button class="control-btn danger" @click="reset">重置</button>
           </div>
         </div>
       </div>
@@ -75,37 +73,16 @@
       <div class="content-column right-column">
         <!-- 上部：Renderer 通讯事件列表 -->
         <div class="right-top-section">
-          <div class="section-header">Renderer 通讯事件列表</div>
-          <div class="event-list-section">
-            <div class="event-list-wrapper">
-              <div class="event-list-compact">
-                <div v-for="event in instanceData?.rendererEvents || []" :key="event.id" class="event-card"
-                  :class="event.direction.toLowerCase()" @click="selectedRendererEvent = event">
-                  <div class="event-card-header">
-                    <span class="event-type">{{ event.type }}</span>
-                    <span class="event-time">{{ formatTime(event.timestamp) }}</span>
-                  </div>
-                  <div class="event-card-preview">{{ getEventPreview(event) }}</div>
-                </div>
-              </div>
-            </div>
-            <div class="event-detail-panel" v-if="selectedRendererEvent">
-              <highlightjs language="json" :code="JSON.stringify(selectedRendererEvent, null, 2)" />
-            </div>
-            <div class="event-detail-placeholder" v-else>单击卡片展示完整消息包体内容</div>
-          </div>
+          <EventInspector
+            title="Renderer 通讯事件列表"
+            :events="formattedRendererEvents"
+          />
         </div>
 
         <!-- 下部：Renderer 控制台输出 -->
         <div class="right-bottom-section">
           <div class="section-header">Renderer 控制台输出</div>
-          <div class="console-output">
-            <div v-for="(log, index) in instanceData?.rendererLogs || []" :key="index" class="log-line">
-              <span class="log-time">{{ formatTime(log.timestamp) }}</span>
-              <span class="log-level" :class="log.level">{{ log.level.toUpperCase() }}</span>
-              <span class="log-message">{{ log.message }}</span>
-            </div>
-          </div>
+          <LogViewer :logs="instanceData?.rendererLogs || []" />
         </div>
       </div>
     </div>
@@ -113,9 +90,23 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed } from 'vue';
+import { ref, computed, watch } from 'vue';
 import { useRendererTabsStore } from '@/stores/rendererTabs';
+import { useWebSocketStore } from '@/stores/websocket';
 import type { DevEvent } from '@/types';
+import type { InspectorEvent } from './EventInspector.vue';
+import LogViewer from './LogViewer.vue';
+import EventInspector from './EventInspector.vue';
+import StateInspector from './StateInspector.vue';
+import GroupedList from './GroupedList.vue';
+import CodeMirrorEditor from './CodeMirrorEditor.vue';
+
+// 客户端事件类型定义
+interface ClientEventTypeItem {
+  key: string;
+  label: string;
+  group: 'game' | 'system' | 'custom';
+}
 
 // Props
 const props = defineProps<{
@@ -124,61 +115,206 @@ const props = defineProps<{
 
 // Store
 const rendererStore = useRendererTabsStore();
+const wsStore = useWebSocketStore();
 
 // 获取当前实例数据
 const instanceData = computed(() => rendererStore.getInstance(props.instanceId));
+const playerId = computed(() => instanceData.value?.playerId || '');
 
-// 本地状态（每个实例独立）
-const eventTypes = ref(['join', 'action', 'state_update', 'error']);
-const excludedTypes = ref<Set<string>>(new Set());
-const selectedEvent = ref<DevEvent | null>(null);
-const selectedRendererEvent = ref<DevEvent | null>(null);
-
-// 客户端事件（本地模拟数据）
-const clientEvents = ref<DevEvent[]>([
-  { id: '1', type: 'join', direction: 'C2S', timestamp: Date.now(), data: { playerId: 'p1' } },
-  { id: '2', type: 'action', direction: 'C2S', timestamp: Date.now() - 1000, data: { action: 'move' } },
-  { id: '3', type: 'state_update', direction: 'S2C', timestamp: Date.now() - 2000, data: { state: {} } },
-]);
-
-// 显示所有事件，但排除选中的类型
-const displayedEvents = computed(() => {
-  return clientEvents.value.filter((e: DevEvent) => !excludedTypes.value.has(e.type));
+// StateInspector 的信息数据
+const stateInfoData = computed(() => {
+  const baseData: Record<string, string | number> = {
+    PlayerID: instanceData.value?.playerId || '-',
+    Nickname: instanceData.value?.nickname || '-',
+  };
+  const desc = wsStore.markers?.renderer_descriptor;
+  if (desc) {
+    const state = instanceData.value?.filteredState ?? {};
+    for (const [key, label] of desc) {
+      const val = state[key];
+      if (val !== undefined && val !== null) {
+        baseData[label] = typeof val === 'object' ? JSON.stringify(val) : String(val);
+      } else {
+        baseData[label] = '-';
+      }
+    }
+  }
+  return baseData;
 });
 
-function toggleExcludeType(type: string) {
-  if (excludedTypes.value.has(type)) {
-    excludedTypes.value.delete(type);
+// 客户端事件模式：observe(观察) / simulate(模拟)
+const clientEventMode = ref<'observe' | 'simulate'>('observe');
+
+// 切换客户端事件模式
+function toggleClientEventMode() {
+  clientEventMode.value = clientEventMode.value === 'observe' ? 'simulate' : 'observe';
+}
+
+// 观察模式：客户端事件数据
+const formattedClientEvents = computed<InspectorEvent[]>(() => {
+  return clientEvents.value.map((event: DevEvent) => ({
+    id: event.id,
+    title: event.type,
+    subtitle: getEventPreview(event),
+    timestamp: event.timestamp,
+    direction: event.direction as 'C2S' | 'S2C' | 'Error',
+    data: event.data
+  }));
+});
+
+const CUSTOM_CLIENT_EVENT: ClientEventTypeItem = { key: 'custom', label: 'custom', group: 'custom' };
+
+const clientEventTypes = computed<ClientEventTypeItem[]>(() => {
+  const actions = wsStore.markers?.client_actions;
+  if (actions) {
+    const eventTypes = Object.entries(actions).map(([key, val]) => ({
+      key,
+      label: key,
+      group: val.group as 'game' | 'system',
+    }));
+    return [...eventTypes, CUSTOM_CLIENT_EVENT];
+  }
+  return [CUSTOM_CLIENT_EVENT];
+});
+
+const selectedClientEventType = ref(clientEventTypes.value[0]?.key || 'join');
+const clientEventData = ref('{}');
+
+// 从 WS store 获取该 player 的客户端事件
+const clientEvents = computed(() => {
+  return wsStore.rendererClientEvents.get(playerId.value) || [];
+});
+
+// 从 WS store 获取该 player 的通讯事件
+const rendererEvents = computed(() => {
+  return wsStore.rendererCommEvents.get(playerId.value) || [];
+});
+
+// 将 rendererEvents 转换为 EventInspector 需要的格式
+const formattedRendererEvents = computed<InspectorEvent[]>(() => {
+  return rendererEvents.value.map((event: DevEvent) => ({
+    id: event.id,
+    title: event.type,
+    subtitle: getEventPreview(event),
+    timestamp: event.timestamp,
+    direction: event.direction as 'C2S' | 'S2C' | 'Error',
+    data: event.data
+  }));
+});
+
+// 模拟模式：根据选中的事件类型更新默认数据
+function applyClientEventDefault(type: string) {
+  const actions = wsStore.markers?.client_actions;
+  if (actions && actions[type]) {
+    clientEventData.value = JSON.stringify(actions[type].default_data, null, 2);
+    return;
+  }
+  if (type === 'custom') {
+    clientEventData.value = JSON.stringify({ event_type: '', data: {} }, null, 2);
+    return;
+  }
+  if (type === 'join') {
+    clientEventData.value = JSON.stringify({ game_id: '' }, null, 2);
+  } else if (type === 'action') {
+    clientEventData.value = JSON.stringify({ action: '', data: {} }, null, 2);
+  } else if (type === 'leave') {
+    clientEventData.value = JSON.stringify({}, null, 2);
+  } else if (type === 'ready') {
+    clientEventData.value = JSON.stringify({}, null, 2);
+  } else if (type === 'ping') {
+    clientEventData.value = JSON.stringify({ timestamp: Date.now() }, null, 2);
   } else {
-    excludedTypes.value.add(type);
+    clientEventData.value = '{}';
   }
 }
 
-function formatTime(timestamp: number): string {
-  return new Date(timestamp).toLocaleTimeString();
+watch(selectedClientEventType, (type) => {
+  applyClientEventDefault(type);
+}, { immediate: true });
+
+function sendClientEvent() {
+  try {
+    const data = JSON.parse(clientEventData.value);
+    if (!playerId.value) {
+      console.error('[RendererView] No playerId, cannot send client event');
+      return;
+    }
+    if (selectedClientEventType.value === 'custom') {
+      wsStore.controlRenderer(playerId.value, 'act', data);
+    } else {
+      wsStore.controlRenderer(playerId.value, 'act', {
+        event_type: selectedClientEventType.value,
+        data,
+      });
+    }
+  } catch (e) {
+    console.error('[RendererView] JSON parse error:', e);
+  }
+}
+
+// 重置客户端事件数据
+function resetClientEventData() {
+  applyClientEventDefault(selectedClientEventType.value);
 }
 
 function getEventPreview(event: DevEvent): string {
+  const desc = wsStore.markers?.event_descriptor;
+  if (desc && desc[event.type]) {
+    const fields = desc[event.type];
+    const parts = fields
+      .map(f => {
+        if (f.startsWith('$')) {
+          const key = f.slice(1);
+          const val = event.data?.[key];
+          return val !== undefined ? val : f;
+        } 
+        return f;
+      })
+      .filter(v => v !== undefined && v !== null);
+    if (parts.length > 0) {
+      return parts.map(String).join(' ');
+    }
+  }
   if (event.data && Object.keys(event.data).length > 0) {
     const preview = JSON.stringify(event.data).slice(0, 50);
     return preview.length >= 50 ? preview + '...' : preview;
   }
-  return '{}';
+  return '-';
 }
 
 function disconnect() {
-  console.log(`[Renderer ${props.instanceId}] Disconnecting...`);
-  rendererStore.addLog(props.instanceId, 'info', '手动断开连接');
+  if (!playerId.value) return;
+  wsStore.controlRenderer(playerId.value, 'disconnect');
+  rendererStore.addLog(props.instanceId, 'warn', `手动断开 ${playerId.value}`);
 }
 
 function reconnect() {
-  console.log(`[Renderer ${props.instanceId}] Reconnecting...`);
-  rendererStore.addLog(props.instanceId, 'info', '重新连接中...');
+  if (!playerId.value) return;
+  wsStore.controlRenderer(playerId.value, 'connect');
+  rendererStore.addLog(props.instanceId, 'info', `${playerId.value} 重新连接中...`);
 }
 
-function reset() {
-  console.log(`[Renderer ${props.instanceId}] Resetting...`);
-  rendererStore.addLog(props.instanceId, 'info', '重置实例状态');
+function handleRefreshFilteredState() {
+  if (!playerId.value) return;
+  wsStore.requestRendererState(playerId.value);
+}
+
+// ========== 客户端事件 EventInspector 状态托管 ==========
+// 该 EventInspector 因 v-if 切换 observe/simulate 模式会销毁重建，
+// 滚动位置和选中项由 RendererView 托管
+
+const clientEvtListScrollTop = ref(0);
+const clientEvtDetailScrollTop = ref(0);
+
+function onClientEventInspectorScroll(eventListTop: number, eventDetailTop: number): void {
+  clientEvtListScrollTop.value = eventListTop;
+  clientEvtDetailScrollTop.value = eventDetailTop;
+}
+
+const clientEvtSelectedId = ref<string | null>(null);
+
+function onClientEvtSelectedId(id: string | null): void {
+  clientEvtSelectedId.value = id;
 }
 </script>
 
@@ -330,73 +466,110 @@ function reset() {
   font-size: var(--font-size-sm);
 }
 
-/* Renderer 状态 */
-.state-container {
+/* 标题栏带切换按钮 */
+.section-header-with-toggle {
   display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: var(--space-sm);
+  padding-bottom: var(--space-xs);
+  border-bottom: 1px solid var(--color-border-default);
+  flex-shrink: 0;
+}
+
+.section-title {
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-bold);
+  color: var(--color-primary);
+}
+
+.toggle-btn {
+  padding: var(--space-xs) var(--space-md);
+  background-color: var(--color-bg-card);
+  border: 1px solid var(--color-border-default);
+  color: var(--color-text-secondary);
+  cursor: pointer;
+  border-radius: var(--radius-sm);
+  font-size: var(--font-size-sm);
+  transition: all var(--duration-fast);
+}
+
+.toggle-btn:hover {
+  background-color: var(--color-bg-input);
+  color: var(--color-text-primary);
+  border-color: var(--color-primary);
+}
+
+/* 客户端事件观察 */
+.client-event-observe {
   flex: 1;
+  overflow: hidden;
+  min-height: 0;
+}
+
+/* 客户端事件模拟 */
+.client-event-simulate {
+  flex: 1;
+  overflow: hidden;
+  min-height: 0;
+}
+
+.simulate-content {
+  display: flex;
   gap: var(--space-sm);
+  height: 100%;
   overflow: hidden;
 }
 
-.state-left {
-  width: 50%;
+.simulate-left {
+  width: 35%;
+  overflow: hidden;
+}
+
+.simulate-right {
+  flex: 1;
   display: flex;
   flex-direction: column;
   gap: var(--space-sm);
   overflow: hidden;
 }
 
-.state-basic {
+.simulate-editor {
+  flex: 1;
+  overflow: hidden;
   background-color: var(--color-bg-card);
-  padding: var(--space-md);
+  border-radius: var(--radius-sm);
 }
 
-.info-row {
+.simulate-actions {
   display: flex;
-  justify-content: space-between;
-  padding: var(--space-sm) 0;
-  border-bottom: 1px solid var(--color-border-default);
+  justify-content: flex-end;
+  flex-shrink: 0;
+  gap: var(--space-sm);
+}
+
+.action-btn {
+  padding: var(--space-xs) var(--space-lg);
+  background-color: var(--color-primary);
+  border: 1px solid var(--color-primary);
+  color: var(--color-text-primary);
+  cursor: pointer;
+  border-radius: var(--radius-sm);
   font-size: var(--font-size-sm);
 }
 
-.info-row .label {
+.action-btn:hover {
+  background-color: var(--color-primary-hover);
+}
+
+.action-btn.secondary {
+  background-color: var(--color-bg-panel);
+  border-color: var(--color-border-default);
   color: var(--color-text-secondary);
 }
 
-.info-row .value {
-  color: var(--color-text-primary);
-  font-weight: var(--font-weight-normal);
-}
-
-.state-filtered {
-  flex: 1;
-  background-color: var(--color-bg-card);
-  padding: var(--space-md);
-  overflow: auto;
-}
-
-.state-filtered :deep(pre) {
-  margin: 0;
-  white-space: pre;
-  min-width: max-content;
-}
-
-.state-right {
-  width: 50%;
-  overflow: hidden;
-}
-
-.state-full {
-  background-color: var(--color-bg-card);
-  height: 100%;
-  padding: var(--space-md);
-  overflow: auto;
-}
-
-.state-full :deep(pre) {
-  margin: 0;
-  white-space: pre;
-  min-width: max-content;
+.action-btn.secondary:hover {
+  background-color: var(--color-bg-input);
 }
 
 /* 状态控制 */
@@ -441,155 +614,13 @@ function reset() {
 }
 
 .right-bottom-section {
-  height: 30%;
-  max-height: 200px;
-  min-height: 120px;
+  height: 45%;
+  max-height: 350px;
+  min-height: 180px;
   display: flex;
   flex-direction: column;
   overflow: hidden;
   flex-shrink: 0;
 }
 
-/* 事件列表区域 */
-.event-list-section {
-  display: flex;
-  flex: 1;
-  gap: var(--space-sm);
-  overflow: hidden;
-}
-
-.event-list-wrapper {
-  width: 40%;
-  overflow: hidden;
-  display: flex;
-  flex-direction: column;
-}
-
-.event-list-compact {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-xs);
-  overflow-y: auto;
-  flex: 1;
-}
-
-.event-card {
-  padding: var(--space-md);
-  background-color: var(--color-bg-card);
-  cursor: pointer;
-  transition: background-color var(--duration-fast), color var(--duration-fast);
-  border-left: 3px solid transparent;
-}
-
-.event-card:hover {
-  background-color: var(--color-secondary);
-}
-
-.event-card.s2c {
-  border-left-color: var(--color-success);
-}
-
-.event-card.c2s {
-  border-left-color: var(--color-info);
-}
-
-.event-card.error {
-  border-left-color: var(--color-error);
-}
-
-.event-card-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: var(--space-xs);
-}
-
-.event-type {
-  color: var(--color-text-primary);
-  font-weight: var(--font-weight-bold);
-  font-size: var(--font-size-sm);
-}
-
-.event-time {
-  color: var(--color-text-secondary);
-  font-size: var(--font-size-xs);
-}
-
-.event-card-preview {
-  color: var(--color-text-muted);
-  font-size: var(--font-size-xs);
-  font-family: monospace;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.event-detail-panel {
-  width: 60%;
-  background-color: var(--color-bg-card);
-  overflow: auto;
-  padding: var(--space-md);
-}
-
-.event-detail-panel :deep(pre) {
-  margin: 0;
-  white-space: pre;
-  min-width: max-content;
-}
-
-.event-detail-placeholder {
-  width: 60%;
-  background-color: var(--color-bg-card);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--color-text-muted);
-  font-size: var(--font-size-sm);
-}
-
-/* 控制台输出 */
-.console-output {
-  flex: 1;
-  overflow-y: auto;
-  font-family: monospace;
-  font-size: var(--font-size-sm);
-  background-color: var(--color-bg-card);
-  padding: var(--space-md);
-}
-
-.log-line {
-  display: flex;
-  gap: var(--space-sm);
-  padding: var(--space-xs) 0;
-  border-bottom: 1px solid var(--color-border-default);
-}
-
-.log-time {
-  color: var(--color-text-secondary);
-  font-size: var(--font-size-xs);
-  flex-shrink: 0;
-}
-
-.log-level {
-  font-weight: var(--font-weight-bold);
-  font-size: var(--font-size-xs);
-  flex-shrink: 0;
-  width: 50px;
-}
-
-.log-level.info {
-  color: var(--color-info);
-}
-
-.log-level.warn {
-  color: var(--color-warning);
-}
-
-.log-level.error {
-  color: var(--color-error);
-}
-
-.log-message {
-  color: var(--color-text-primary);
-}
 </style>

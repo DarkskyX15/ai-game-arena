@@ -5,27 +5,14 @@
 // 面板类型
 export type PanelType = 'renderer' | 'visualizer';
 
-// 面板展开状态
-export interface PanelState {
-  leftExpanded: boolean;
-  rightExpanded: boolean;
-}
-
 // 事件类型
 export interface DevEvent {
   id: string;
   type: string;
+  source: string;
   direction: 'C2S' | 'S2C' | 'Error';
   timestamp: number;
   data: any;
-}
-
-// 游戏状态
-export interface GameState {
-  gameId: string;
-  status: string;
-  players: any[];
-  config: any;
 }
 
 // ============================================
@@ -36,141 +23,47 @@ export interface GameState {
 export type WSConnectionStatus = 'disconnected' | 'connecting' | 'connected' | 'error';
 
 // C2S 消息类型 (Client to Server)
-export type C2SMessageType = 
-  | 'game_start'
-  | 'game_stop'
-  | 'add_player'
-  | 'remove_player'
-  | 'disconnect_player'
+export type C2SMessageType =
+  // Renderer 管理
+  | 'create_renderer'
+  | 'remove_renderer'
+  | 'control_renderer'
+  | 'request_renderer'
+  // Visualizer 管理
+  | 'connect_visualizer'
+  | 'disconnect_visualizer'
+  // 游戏逻辑管理
   | 'game_event'
-  | 'get_state'
+  | 'request_state'
+  | 'control_game'
+  // DevServer 管理
   | 'ping'
   | 'reload';
 
 // S2C 消息类型 (Server to Client)
 export type S2CMessageType =
-  | 'state_full'
-  | 'state_delta'
-  | 'system_event'
+  // 游戏类
+  | 'state_sync'
   | 'game_event'
+  // Renderer
+  | 'renderer_client'
+  | 'renderer_comm'
+  | 'renderer_log'
+  | 'renderer_response'
+  // 游戏逻辑
+  | 'state_response'
+  | 'game_comm'
+  | 'visualizer_comm'
+  | 'game_log'
+  // 通用
   | 'pong'
-  | 'error';
+  | 'error'
+  | 'reloaded';
 
 // 基础消息结构
 export interface WSMessage {
   type: C2SMessageType | S2CMessageType;
   payload: any;
-}
-
-// C2S: 游戏控制
-export interface GameStartMessage {
-  type: 'game_start';
-  payload: {};
-}
-
-export interface GameStopMessage {
-  type: 'game_stop';
-  payload: {};
-}
-
-// C2S: 玩家管理
-export interface AddPlayerMessage {
-  type: 'add_player';
-  payload: {
-    nickname: string;
-    player_type?: 'human' | 'agent' | 'viewer';
-  };
-}
-
-export interface RemovePlayerMessage {
-  type: 'remove_player';
-  payload: {
-    player_id: string;
-  };
-}
-
-export interface DisconnectPlayerMessage {
-  type: 'disconnect_player';
-  payload: {
-    player_id: string;
-  };
-}
-
-// C2S: 游戏事件
-export interface GameEventC2SMessage {
-  type: 'game_event';
-  payload: {
-    player_id: string;
-    action: string;
-    data: any;
-  };
-}
-
-// C2S: 其他
-export interface PingMessage {
-  type: 'ping';
-  payload: {};
-}
-
-export interface GetStateMessage {
-  type: 'get_state';
-  payload: {};
-}
-
-export interface ReloadMessage {
-  type: 'reload';
-  payload: {};
-}
-
-// S2C: 状态同步
-export interface StateFullMessage {
-  type: 'state_full';
-  payload: {
-    game_id: string;
-    state: any;
-    version: number;
-  };
-}
-
-export interface StateDeltaMessage {
-  type: 'state_delta';
-  payload: {
-    game_id: string;
-    patch: any[]; // JSON Patch
-    version: number;
-  };
-}
-
-// S2C: 事件
-export interface SystemEventMessage {
-  type: 'system_event';
-  payload: {
-    event: string;
-    data: any;
-  };
-}
-
-export interface GameEventS2CMessage {
-  type: 'game_event';
-  payload: {
-    player_id: string;
-    action: string;
-    data: any;
-  };
-}
-
-// S2C: 其他
-export interface PongMessage {
-  type: 'pong';
-  payload: {};
-}
-
-export interface ErrorMessage {
-  type: 'error';
-  payload: {
-    code: string;
-    message: string;
-  };
 }
 
 // 玩家信息
@@ -184,36 +77,25 @@ export interface PlayerInfo {
 // 游戏状态（完整）
 export interface GameFullState {
   game_id: string;
-  status: 'waiting' | 'playing' | 'paused' | 'ended';
-  players: PlayerInfo[];
-  config: any;
-  game_state: any;
+  status: string;
   version: number;
+  players: PlayerInfo[];
+  state: any;
 }
 
 // ============================================
 // 标签页类型定义
 // ============================================
 
-/** 标签页项 */
-export interface TabItem {
-  id: string;
-  label: string;
-  instanceId: string;
-}
-
 /** Renderer 实例 */
 export interface RendererInstance {
   id: string;
   playerId: string;
   nickname: string;
-  mode: 'player' | 'viewer';
-  gameId: string;
   // 本地状态
   clientEvents: DevEvent[];
   rendererEvents: DevEvent[];
   rendererLogs: Array<{ timestamp: number; level: string; message: string }>;
-  rendererState: any;
   filteredState: any;
 }
 
@@ -226,13 +108,30 @@ export interface VisualizerInstance {
   gameId: string;
   // 本地状态
   events: DevEvent[];
-  state: any;
-  board: any;
 }
 
-/** 日志项 */
-export interface LogEntry {
-  timestamp: number;
-  level: 'debug' | 'info' | 'warn' | 'error';
-  message: string;
+// ============================================
+// 调试标记 (Markers)
+// ============================================
+
+export interface MarkersPayload {
+  event_descriptor: Record<string, string[]>;
+  server_descriptor: [string, string][];
+  renderer_descriptor: [string, string][];
+  visualizer_descriptor: [string, string][];
+  client_actions: Record<string, { group: string; default_data: Record<string, any> }>;
+  game_actions: Record<string, Record<string, any>>;
+}
+
+// ============================================
+// 服务器运行配置 (GET /api/config)
+// ============================================
+
+export interface ServerConfig {
+  load_js: boolean;
+  game_type: string;
+  game_id: string;
+  host: string;
+  port: number;
+  api_prefix: string;
 }

@@ -35,24 +35,16 @@ export const useRendererTabsStore = defineStore('rendererTabs', () => {
   /**
    * 添加新的 Renderer 实例
    */
-  function addInstance(playerId: string, nickname: string, mode: 'player' | 'viewer' = 'player'): string {
+  function addInstance(playerId: string, nickname: string): string {
     const id = `renderer-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
     
     const newInstance: RendererInstance = {
       id,
       playerId,
       nickname,
-      mode,
-      gameId: '',
       clientEvents: [],
       rendererEvents: [],
       rendererLogs: [],
-      rendererState: {
-        playerId: '',
-        gameId: '',
-        mode: mode,
-        filteredState: {},
-      },
       filteredState: {},
     };
 
@@ -154,6 +146,33 @@ export const useRendererTabsStore = defineStore('rendererTabs', () => {
   }
 
   /**
+   * 根据 playerId 添加日志到对应实例
+   */
+  function addLogByPlayerId(playerId: string, level: string, message: string, timestamp?: number): void {
+    const instance = instances.value.find(inst => inst.playerId === playerId);
+    if (instance) {
+      instance.rendererLogs.push({
+        timestamp: timestamp || Date.now(),
+        level,
+        message,
+      });
+      if (instance.rendererLogs.length > 500) {
+        instance.rendererLogs.shift();
+      }
+    }
+  }
+
+  /**
+   * 更新指定实例的过滤状态（通过 playerId 定位）
+   */
+  function updateFilteredState(playerId: string, filteredState: any): void {
+    const instance = instances.value.find(inst => inst.playerId === playerId);
+    if (instance) {
+      instance.filteredState = filteredState;
+    }
+  }
+
+  /**
    * 清空所有实例
    */
   function clearAll(): void {
@@ -161,25 +180,16 @@ export const useRendererTabsStore = defineStore('rendererTabs', () => {
     activeInstanceId.value = '';
   }
 
-  /**
-   * 初始化默认实例（如果没有实例）
-   */
-  function initDefaultIfEmpty(): void {
-    if (instances.value.length === 0) {
-      addInstance('default', '默认 Renderer', 'player');
-    }
-  }
-
   return {
     // State
     instances,
     activeInstanceId,
-    
+
     // Getters
     activeInstance,
     instanceCount,
     hasInstances,
-    
+
     // Actions
     addInstance,
     removeInstance,
@@ -189,7 +199,8 @@ export const useRendererTabsStore = defineStore('rendererTabs', () => {
     addClientEvent,
     addRendererEvent,
     addLog,
+    addLogByPlayerId,
+    updateFilteredState,
     clearAll,
-    initDefaultIfEmpty,
   };
 });

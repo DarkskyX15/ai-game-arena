@@ -47,6 +47,7 @@
         >
           {{ themeStore.isDarkMode ? 'N' : 'D' }}
         </button>
+
       </div>
 
       <!-- 展开/收起按钮 -->
@@ -54,20 +55,47 @@
         <span class="toggle-icon" :class="{ rotated: !isExpanded }">&lt;</span>
       </button>
     </div>
+    <div class="badge-container">
+      <span v-if="modeLabel" class="badge badge--mode" :class="{ dimmed: !isExpanded }">{{ modeLabel }}</span>
+      <span class="badge badge--version" :class="{ dimmed: !isExpanded }">v{{ version }}</span>
+    </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted } from 'vue';
+import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
 import { useUIStore } from '@/stores/ui';
 import { useThemeStore } from '@/stores/theme';
 import { useWebSocketStore } from '@/stores/websocket';
+import { DEVTOOL_VERSION } from '@/config/api';
 
 const uiStore = useUIStore();
 const themeStore = useThemeStore();
 const wsStore = useWebSocketStore();
 
-const isExpanded = ref(true);
+const version = DEVTOOL_VERSION;
+
+const modeLabel = computed(() => {
+  const cfg = wsStore.serverConfig;
+  if (!cfg) return null;
+  return cfg.load_js ? 'Build' : 'HMR';
+});
+
+// 根据服务器配置动态更新浏览器标签页标题
+watch(
+  () => wsStore.serverConfig,
+  (cfg) => {
+    if (cfg && cfg.game_type) {
+      const mode = cfg.load_js ? 'Build' : 'HMR';
+      document.title = `AIGA DevTool - ${cfg.game_type} [${mode}]`;
+    } else {
+      document.title = 'AIGA DevTool';
+    }
+  },
+  { immediate: true }
+);
+
+const isExpanded = ref(false);
 
 // WebSocket 状态样式
 const wsStatusClass = computed(() => ({
@@ -122,14 +150,18 @@ onUnmounted(() => {
 
 <style scoped>
 .floating-toolbar {
+  pointer-events: none;
   position: fixed;
   bottom: var(--space-xl);
   left: var(--space-xl);
   z-index: 128;
+  display: flex;
+  align-items: flex-end;
 }
 
 /* 主容器 */
 .toolbar-container {
+  pointer-events: auto;
   display: flex;
   align-items: center;
   background-color: var(--color-bg-panel);
@@ -195,6 +227,46 @@ onUnmounted(() => {
   width: 1px;
   height: 20px;
   background-color: var(--color-border-accent);
+}
+
+/* 徽章容器 - 纵向排列版本号和模式标签 */
+.badge-container {
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-xs);
+  margin-left: var(--space-sm);
+}
+
+.badge {
+  pointer-events: none;
+  font-family: 'Courier New', Courier, monospace;
+  font-weight: var(--font-weight-bold);
+  color: var(--color-text-primary);
+  user-select: none;
+  border-radius: var(--radius-sm);
+  padding: 0 var(--space-sm);
+  transition:
+    background-color var(--duration-fast) var(--ease-default),
+    opacity var(--duration-fast) var(--ease-default),
+    color var(--duration-fast) var(--ease-default);
+}
+
+.badge--version {
+  font-size: var(--font-size-lg);
+  background-color: var(--color-primary-hover);
+}
+
+.badge--mode {
+  font-size: var(--font-size-sm);
+  background-color: var(--color-success);
+}
+
+.badge.dimmed {
+  opacity: 0.3;
+  color: var(--color-text-muted);
+  background-color: transparent;
 }
 
 /* 工具栏按钮 - 扁平风格 */

@@ -6,18 +6,35 @@ import type {
   WSMessage,
   GameFullState,
   PlayerInfo,
+  DevEvent,
+  MarkersPayload,
+  ServerConfig,
 } from '@/types';
 import {
   WS_URL,
   RECONNECT_INTERVAL,
   MAX_RECONNECT_ATTEMPTS,
   HEARTBEAT_INTERVAL,
+  STATE_POLL_INTERVAL,
+  API_BASE_URL,
+  FILES_URL,
 } from '@/config/api';
+import { useVisualizerTabsStore } from '@/stores/visualizerTabs';
+import { useRendererTabsStore } from '@/stores/rendererTabs';
 
 // 消息处理器类型
 export type MessageHandler = (message: WSMessage) => void;
 
+// 文件条目类型
+interface FileEntry {
+  type: string;
+  path: string;
+}
+
 export const useWebSocketStore = defineStore('websocket', () => {
+  const visualizerStore = useVisualizerTabsStore();
+  const rendererStore = useRendererTabsStore();
+
   // ============================================
   // State
   // ============================================
@@ -37,11 +54,11 @@ export const useWebSocketStore = defineStore('websocket', () => {
   /** 心跳定时器 */
   const heartbeatTimer = ref<number | null>(null);
 
+  /** 状态轮询定时器 */
+  const statePollTimer = ref<number | null>(null);
+
   /** 消息处理器列表 */
   const messageHandlers = ref<Map<string, MessageHandler[]>>(new Map());
-
-  /** 消息历史 */
-  const messageHistory = ref<WSMessage[]>([]);
 
   /** 当前游戏状态 */
   const gameState = ref<GameFullState | null>(null);
@@ -51,6 +68,45 @@ export const useWebSocketStore = defineStore('websocket', () => {
 
   /** 最后错误信息 */
   const lastError = ref<string>('');
+
+  /** Renderer 客户端事件记录（按 player_id 索引） */
+  const rendererClientEvents = ref<Map<string, DevEvent[]>>(new Map());
+
+  /** Renderer 通讯事件记录（按 player_id 索引） */
+  const rendererCommEvents = ref<Map<string, DevEvent[]>>(new Map());
+
+  /** 游戏逻辑通讯事件记录 */
+  const gameCommEvents = ref<DevEvent[]>([]);
+
+  /** 游戏逻辑日志 */
+  const gameLogs = ref<Array<{ timestamp: number; level: string; message: string }>>([]);
+
+  /** ServerRunner 日志 */
+  const serverLogs = ref<Array<{ timestamp: number; level: string; message: string }>>([]);
+
+  /** Renderer 日志（全局） */
+  const rendererLogs = ref<Array<{ timestamp: number; level: string; message: string }>>([]);
+
+  /** DevServer 日志 */
+  const devServerLogs = ref<Array<{ timestamp: number; level: string; message: string }>>([]);
+
+  /** 调试标记 */
+  const markers = ref<MarkersPayload | null>(null);
+
+  /** Visualizer 文件列表 */
+  const fileList = ref<FileEntry[]>([]);
+
+  /** 服务器运行配置 */
+  const serverConfig = ref<ServerConfig | null>(null);
+
+  /** 是否正在重载 */
+  const isReloading = ref(false);
+
+  /** 重载开始时间戳（用于最小显示时长） */
+  let _reloadStartTime = 0;
+
+  /** Renderer 日志回调（用于更新 rendererTabs store） */
+  let onRendererLogCallback: ((playerId: string, log: { timestamp: number; level: string; message: string }) => void) | null = null;
 
   // ============================================
   // Getters
@@ -151,7 +207,6 @@ export const useWebSocketStore = defineStore('websocket', () => {
     handlers.push(handler);
     messageHandlers.value.set(eventType, handlers);
 
-    // 返回取消订阅函数
     return () => {
       const handlers = messageHandlers.value.get(eventType) || [];
       const index = handlers.indexOf(handler);
@@ -161,39 +216,121 @@ export const useWebSocketStore = defineStore('websocket', () => {
     };
   }
 
+  // ========== Renderer 管理 ==========
+
+  function createRenderer(playerId: string, nickname: string): boolean {
+    return send('create_renderer', { player_id: playerId, nickname });
+  }
+
+  function removeRenderer(playerId: string): boolean {
+    return send('remove_renderer', { player_id: playerId });
+  }
+
+  function controlRenderer(playerId: string, action: 'connect' | 'disconnect' | 'act', data: any = {}): boolean {
+    return send('control_renderer', { player_id: playerId, action, data });
+  }
+
+  function requestRendererState(playerId: string): boolean {
+    return send('request_renderer', { player_id: playerId });
+  }
+
+  // ========== Visualizer 管理 ==========
+
+  function connectVisualizer(playerId: string, nickname: string, mode: 'player' | 'viewer' = 'player'): boolean {
+    return send('connect_visualizer', { player_id: playerId, nickname, mode });
+  }
+
+  function disconnectVisualizer(playerId: string): boolean {
+    return send('disconnect_visualizer', { player_id: playerId });
+  }
+
+  // ========== 游戏逻辑管理 ==========
+
+  function sendGameEvent(playerId: string, eventType: string, data: any): boolean {
+    return send('game_event', { player_id: playerId, event_type: eventType, data });
+  }
+
+  function requestState(): boolean {
+    return send('request_state');
+  }
+
+  function controlGame(action: 'game_event' | 'system_event', data: any): boolean {
+    return send('control_game', { action, data });
+  }
+
+  function clearAllData(): void {
+    gameState.value = null;
+    players.value = [];
+    rendererClientEvents.value = new Map();
+    rendererCommEvents.value = new Map();
+    gameCommEvents.value = [];
+    gameLogs.value = [];
+    serverLogs.value = [];
+    rendererLogs.value = [];
+    devServerLogs.value = [];
+    markers.value = null;
+    fileList.value = [];
+  }
+
+  function reload(): void {
+    for (const inst of rendererStore.instances) {
+      controlRenderer(inst.playerId, 'disconnect');
+    }
+    rendererStore.clearAll();
+    for (const inst of visualizerStore.instances) {
+      disconnectVisualizer(inst.playerId);
+    }
+    visualizerStore.clearAll();
+
+    isReloading.value = true;
+  }
+
+  function executeReload(): void {
+    send('reload');
+    _reloadStartTime = Date.now();
+  }
+
   /**
-   * 游戏控制方法
+   * 拉取调试标记 (GET /api/markers)
    */
-  function gameStart(): boolean {
-    return send('game_start');
+  async function fetchMarkers(): Promise<void> {
+    try {
+      const resp = await fetch(`${API_BASE_URL}/markers`);
+      if (resp.ok) {
+        markers.value = await resp.json();
+      }
+    } catch (e) {
+      console.error('[WS] Failed to fetch markers:', e);
+    }
   }
 
-  function gameStop(): boolean {
-    return send('game_stop');
+  /**
+   * 拉取 Visualizer 文件列表 (GET /api/files/index)
+   */
+  async function fetchFileList(): Promise<void> {
+    try {
+      const resp = await fetch(`${FILES_URL}index`);
+      if (resp.ok) {
+        const data = await resp.json();
+        fileList.value = data.files || [];
+      }
+    } catch (e) {
+      console.error('[WS] Failed to fetch file list:', e);
+    }
   }
 
-  function addPlayer(nickname: string, playerType: 'human' | 'agent' | 'viewer' = 'human'): boolean {
-    return send('add_player', { nickname, player_type: playerType });
-  }
-
-  function removePlayer(playerId: string): boolean {
-    return send('remove_player', { player_id: playerId });
-  }
-
-  function disconnectPlayer(playerId: string): boolean {
-    return send('disconnect_player', { player_id: playerId });
-  }
-
-  function sendGameEvent(playerId: string, action: string, data: any): boolean {
-    return send('game_event', { player_id: playerId, action, data });
-  }
-
-  function getState(): boolean {
-    return send('get_state');
-  }
-
-  function reload(): boolean {
-    return send('reload');
+  /**
+   * 拉取服务器运行配置 (GET /api/config)
+   */
+  async function fetchServerConfig(): Promise<void> {
+    try {
+      const resp = await fetch(`${API_BASE_URL}/config`);
+      if (resp.ok) {
+        serverConfig.value = await resp.json();
+      }
+    } catch (e) {
+      console.error('[WS] Failed to fetch server config:', e);
+    }
   }
 
   // ============================================
@@ -205,12 +342,17 @@ export const useWebSocketStore = defineStore('websocket', () => {
     status.value = 'connected';
     reconnectAttempts.value = 0;
     startHeartbeat();
+    startStatePoll();
+    fetchMarkers();
+    fetchFileList();
+    fetchServerConfig();
   }
 
   function handleClose(event: CloseEvent): void {
     console.log('[WS] 连接关闭:', event.code, event.reason);
     ws.value = null;
     clearHeartbeatTimer();
+    clearStatePollTimer();
 
     if (status.value !== 'disconnected') {
       status.value = 'disconnected';
@@ -224,16 +366,16 @@ export const useWebSocketStore = defineStore('websocket', () => {
     lastError.value = '连接错误';
   }
 
+  let eventIdCounter = 0;
+
+  function nextEventId(): string {
+    return `evt-${Date.now()}-${++eventIdCounter}`;
+  }
+
   function handleMessage(event: MessageEvent): void {
     try {
       const message: WSMessage = JSON.parse(event.data);
       console.log('[WS] 接收:', message);
-
-      // 保存到历史
-      messageHistory.value.push(message);
-      if (messageHistory.value.length > 1000) {
-        messageHistory.value.shift();
-      }
 
       // 处理特定消息类型
       handleSpecificMessage(message);
@@ -254,19 +396,172 @@ export const useWebSocketStore = defineStore('websocket', () => {
 
   function handleSpecificMessage(message: WSMessage): void {
     switch (message.type) {
-      case 'state_full':
+      case 'state_sync':
         gameState.value = message.payload;
-        players.value = message.payload.state?.players || [];
+        players.value = message.payload.players || [];
+        visualizerStore.updateGameState(message.payload);
+        visualizerStore.forEachVisualizerObject((_id, _playerId, obj) => {
+          obj.onStateUpdate(true, message.payload.state, message.payload.version);
+        });
+        visualizerStore.addEventByPlayerId(null, {
+          id: nextEventId(),
+          type: 'state_sync',
+          source: 'server',
+          direction: 'S2C',
+          timestamp: Date.now(),
+          data: message.payload,
+        });
         break;
-      case 'state_delta':
-        // 应用 JSON Patch 到当前状态
-        if (gameState.value) {
-          applyPatch(gameState.value, message.payload.patch);
+      case 'state_response':
+        gameState.value = message.payload;
+        players.value = message.payload.players || [];
+        visualizerStore.updateGameState(message.payload);
+        break;
+      case 'game_event': {
+        const { event_type, data, target_player_id } = message.payload;
+        visualizerStore.forEachVisualizerObject((_id, playerId, obj) => {
+          if (target_player_id === null || playerId === target_player_id) {
+            obj.onGameEvent(event_type, data);
+          }
+        });
+        const event: DevEvent = {
+          id: nextEventId(),
+          type: event_type,
+          source: 'server',
+          direction: 'S2C',
+          timestamp: Date.now(),
+          data,
+        };
+        visualizerStore.addEventByPlayerId(target_player_id, event);
+        break;
+      }
+      case 'renderer_client': {
+        const { player_id, event_type, data } = message.payload;
+        const event: DevEvent = {
+          id: nextEventId(),
+          type: event_type,
+          source: player_id,
+          direction: 'C2S',
+          timestamp: Date.now(),
+          data,
+        };
+        const existing = rendererClientEvents.value.get(player_id) || [];
+        existing.push(event);
+        rendererClientEvents.value.set(player_id, existing);
+        break;
+      }
+      case 'renderer_comm': {
+        const { player_id, direction, event_type, data } = message.payload;
+        const event: DevEvent = {
+          id: nextEventId(),
+          type: event_type,
+          source: player_id,
+          direction,
+          timestamp: Date.now(),
+          data,
+        };
+        const existing = rendererCommEvents.value.get(player_id) || [];
+        existing.push(event);
+        rendererCommEvents.value.set(player_id, existing);
+        break;
+      }
+      case 'game_comm': {
+        const { direction, event_type, data, source } = message.payload;
+        const event: DevEvent = {
+          id: nextEventId(),
+          type: event_type,
+          source,
+          direction,
+          timestamp: Date.now(),
+          data,
+        };
+        gameCommEvents.value.push(event);
+        if (gameCommEvents.value.length > 500) {
+          gameCommEvents.value.shift();
         }
         break;
-      case 'pong':
-        // 心跳响应，无需处理
+      }
+      case 'visualizer_comm': {
+        const { player_id, event_type, data } = message.payload;
+        const event: DevEvent = {
+          id: nextEventId(),
+          type: event_type,
+          source: 'self',
+          direction: 'C2S',
+          timestamp: Date.now(),
+          data,
+        };
+        visualizerStore.addEventByPlayerId(player_id, event);
         break;
+      }
+      case 'reloaded':
+        clearAllData();
+        {
+          const elapsed = Date.now() - _reloadStartTime;
+          const remaining = Math.max(0, 1000 - elapsed);
+          setTimeout(() => {
+            isReloading.value = false;
+            fetchMarkers();
+            fetchFileList();
+            fetchServerConfig();
+          }, remaining);
+        }
+        break;
+      case 'game_log': {
+        const { source_type, level, message: logMessage, timestamp } = message.payload;
+        const logEntry = {
+          timestamp: timestamp * 1000,
+          level,
+          message: logMessage,
+        };
+        if (source_type === 'runner') {
+          serverLogs.value.push(logEntry);
+          if (serverLogs.value.length > 500) serverLogs.value.shift();
+        } else {
+          gameLogs.value.push(logEntry);
+          if (gameLogs.value.length > 500) gameLogs.value.shift();
+        }
+        break;
+      }
+      case 'renderer_log': {
+        const { source_type, level, message: logMessage, timestamp, renderer_id } = message.payload;
+        const logEntry = {
+          timestamp: timestamp * 1000,
+          level,
+          message: logMessage,
+        };
+        // 只有非 renderer 类型的日志才添加到全局 rendererLogs
+        // renderer 类型的日志只发送到对应 RendererInstance
+        if (source_type !== 'renderer') {
+          rendererLogs.value.push(logEntry);
+          if (rendererLogs.value.length > 500) rendererLogs.value.shift();
+        }
+        // 通过回调更新对应 RendererInstance（如果提供了 renderer_id）
+        if (renderer_id && onRendererLogCallback) {
+          onRendererLogCallback(renderer_id, logEntry);
+        }
+        break;
+      }
+      case 'renderer_response': {
+        const { player_id, filtered_state } = message.payload;
+        rendererStore.updateFilteredState(player_id, filtered_state);
+        break;
+      }
+      case 'pong':
+        break;
+      case 'error': {
+        const { code, message: errorMessage } = message.payload;
+        const logEntry = {
+          timestamp: Date.now(),
+          level: 'error',
+          message: `[${code}] ${errorMessage}`,
+        };
+        devServerLogs.value.push(logEntry);
+        if (devServerLogs.value.length > 500) {
+          devServerLogs.value.shift();
+        }
+        break;
+      }
     }
   }
 
@@ -301,7 +596,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
     clearHeartbeatTimer();
     heartbeatTimer.value = window.setInterval(() => {
       if (isConnected.value) {
-        send('ping');
+        send('ping', { timestamp: Date.now() / 1000 });
       }
     }, HEARTBEAT_INTERVAL);
   }
@@ -313,40 +608,21 @@ export const useWebSocketStore = defineStore('websocket', () => {
     }
   }
 
-  /**
-   * 简单实现 JSON Patch 应用（简化版）
-   * 实际项目中可以使用 fast-json-patch 库
-   */
-  function applyPatch(obj: any, patch: any[]): void {
-    for (const operation of patch) {
-      const path = operation.path.split('/').filter((p: string) => p);
-      let target = obj;
-      
-      for (let i = 0; i < path.length - 1; i++) {
-        target = target[path[i]];
+  function startStatePoll(): void {
+    clearStatePollTimer();
+    // 连接成功后立即请求一次状态
+    requestState();
+    statePollTimer.value = window.setInterval(() => {
+      if (isConnected.value) {
+        requestState();
       }
-      
-      const key = path[path.length - 1];
-      
-      switch (operation.op) {
-        case 'replace':
-          target[key] = operation.value;
-          break;
-        case 'add':
-          if (Array.isArray(target)) {
-            target.splice(parseInt(key), 0, operation.value);
-          } else {
-            target[key] = operation.value;
-          }
-          break;
-        case 'remove':
-          if (Array.isArray(target)) {
-            target.splice(parseInt(key), 1);
-          } else {
-            delete target[key];
-          }
-          break;
-      }
+    }, STATE_POLL_INTERVAL);
+  }
+
+  function clearStatePollTimer(): void {
+    if (statePollTimer.value) {
+      clearInterval(statePollTimer.value);
+      statePollTimer.value = null;
     }
   }
 
@@ -354,32 +630,60 @@ export const useWebSocketStore = defineStore('websocket', () => {
     // State
     status,
     ws,
-    messageHistory,
     gameState,
     players,
     lastError,
     reconnectAttempts,
-    
+    rendererClientEvents,
+    rendererCommEvents,
+    gameCommEvents,
+    gameLogs,
+    serverLogs,
+    rendererLogs,
+    devServerLogs,
+    markers,
+    fileList,
+    serverConfig,
+    isReloading,
+
     // Getters
     isConnected,
     isConnecting,
     hasError,
-    
+
     // Actions
     connect,
     disconnect,
     reconnect,
     send,
     onMessage,
-    
-    // Game control
-    gameStart,
-    gameStop,
-    addPlayer,
-    removePlayer,
-    disconnectPlayer,
+
+    // Renderer 管理
+    createRenderer,
+    removeRenderer,
+    controlRenderer,
+    requestRendererState,
+
+    // Visualizer 管理
+    connectVisualizer,
+    disconnectVisualizer,
+
+    // 游戏逻辑管理
     sendGameEvent,
-    getState,
+    requestState,
+    controlGame,
+
+    // DevServer 管理
     reload,
+    executeReload,
+    fetchMarkers,
+    fetchFileList,
+    fetchServerConfig,
+    clearAllData,
+
+    // 回调设置
+    setOnRendererLogCallback: (callback: typeof onRendererLogCallback) => {
+      onRendererLogCallback = callback;
+    },
   };
 });
