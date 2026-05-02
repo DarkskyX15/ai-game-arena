@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "game-maker"
+version = "0.1.0"
+description = "AIGA Game Module Generator - Agent Pipeline for automating game module design and code generation"
+readme = "README.md"
+license = {text = "MIT"}
+requires-python = ">=3.11"
+dependencies = [
+    "langchain-core>=0.3",
+    "langchain-openai>=0.2",
+    "langgraph>=0.2",
+    "pydantic>=2.0",
+    "rich>=13.0",
+    "click>=8.0",
+    "pyyaml>=6.0",
+    "jinja2>=3.1",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=7.0",
+    "pytest-asyncio>=0.21",
+    "aiga-bricks",
+]
+
+[project.scripts]
+game-maker = "game_maker.cli:cli"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["game_maker*"]

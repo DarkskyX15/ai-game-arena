@@ -1,0 +1,46 @@
+# Game Maker LLM Configuration
+# Copy this file to game-maker.yaml and modify as needed.
+# game-maker.yaml is gitignored — never commit real API keys!
+
+llm:
+  # Provider definitions: each with independent base_url and api_key
+  providers:
+    deepseek:
+      base_url: "https://api.deepseek.com"
+      api_key: "${DEEPSEEK_API_KEY}"
+
+    # openai:
+    #   base_url: "https://api.openai.com/v1"
+    #   api_key: "${OPENAI_API_KEY}"
+
+    # local:
+    #   base_url: "http://localhost:11434/v1"
+    #   api_key: "ollama"
+
+  # Global default temperature
+  temperature: 0.3
+
+  # Default model (provider/model format)
+  default: deepseek/deepseek-v4-flash
+
+  # Per-Agent model overrides
+  # Simple format: "provider/model"
+  # Extended format with temperature override:
+  #   server_codegen:
+  #     provider: deepseek
+  #     model: deepseek-v4-flash
+  #     temperature: 0.2
+  agent_models:
+    game_rule: deepseek/deepseek-v4-flash
+    game_logic: deepseek/deepseek-v4-flash
+    game_state: deepseek/deepseek-v4-flash
+    game_events: deepseek/deepseek-v4-flash
+    server_design: deepseek/deepseek-v4-flash
+    renderer_design: deepseek/deepseek-v4-flash
+    visualizer_design: deepseek/deepseek-v4-flash
+    cross_reference: deepseek/deepseek-v4-flash
+    server_codegen: deepseek/deepseek-v4-flash
+    renderer_codegen: deepseek/deepseek-v4-flash
+    visualizer_codegen: deepseek/deepseek-v4-flash
+    config_codegen: deepseek/deepseek-v4-flash
+    format_check: deepseek/deepseek-v4-flash
