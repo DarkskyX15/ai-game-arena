@@ -1,0 +1,153 @@
+site_name: AIGA 开发者文档
+site_description: AI Game Arena 开发文档中心
+theme:
+  name: material
+  language: zh
+  features:
+  - navigation.sections
+  - navigation.tabs
+  - search.highlight
+    - content.code.copy
+    - content.code.annotate
+  palette:
+    - scheme: slate
+      toggle:
+        icon: material/brightness-7
+        name: 暗色模式
+    - scheme: default
+      toggle:
+        icon: material/brightness-4
+        name: 亮色模式
+
+nav:
+  - 首页: index.md
+  - 游戏模块开发:
+      - 概览: game-module/README.md
+      - 快速开始: game-module/quick-start.md
+      - Cookbook:
+          - 总览: game-module/cookbook/README.md
+          - 1.1 游戏规则制定: game-module/cookbook/01-game-design/game_rule.md
+          - 1.2 运行逻辑拆解: game-module/cookbook/01-game-design/game_logic.md
+          - 2.1 游戏状态设计: game-module/cookbook/02-state-events/game_state.md
+          - 2.2 游戏事件设计: game-module/cookbook/02-state-events/game_events.md
+          - 3.1 服务器接口设计: game-module/cookbook/03-interface-design/server.md
+          - 3.2 Renderer 设计: game-module/cookbook/03-interface-design/renderer.md
+          - 3.3 Visualizer 设计: game-module/cookbook/03-interface-design/visualizer.md
+          - 4 代码实现: game-module/cookbook/04-implementation/README.md
+      - API 参考:
+          - GameInterface: game-module/api/game-interface.md
+          - RendererBase: game-module/api/renderer-base.md
+          - Visualizer: game-module/api/visualizer.md
+      - 配置文件: game-module/config/game-json.md
+      - CLI 工具:
+          - 总览: game-module/cli/README.md
+          - 开发服务器: game-module/cli/dev-server.md
+          - 安装与卸载: game-module/cli/install.md
+          - 脚手架: game-module/cli/scaffolding.md
+      - 示例: game-module/examples/guess-number.md
+  - 平台开发:
+      - 概览: platform/README.md
+      - 架构设计: platform/architecture.md
+      - 开发环境: platform/getting-started.md
+      - 后端:
+          - 概览: platform/backend/README.md
+          - 文件概览: platform/backend/files-overview.md
+          - 重要系统: platform/backend/important-systems.md
+          - 系统文档:
+              - GameSession: platform/backend/systems/game-session.md
+              - WebSocket 管理: platform/backend/systems/websocket-management.md
+              - WebSocket 协议: platform/backend/systems/websocket-protocol.md
+              - REST API: platform/backend/systems/rest-api.md
+              - 游戏加载: platform/backend/systems/game-loader.md
+              - 状态同步: platform/backend/systems/state-sync.md
+              - 消息总线: platform/backend/systems/message-bus.md
+              - 认证授权: platform/backend/systems/authentication.md
+      - 前端:
+          - 概览: platform/frontend/README.md
+          - 文件概览: platform/frontend/files-overview.md
+          - 重要系统: platform/frontend/important-systems.md
+          - 系统文档:
+              - 路由: platform/frontend/systems/routing.md
+              - 状态管理: platform/frontend/systems/state-management.md
+              - API 通信: platform/frontend/systems/api-communication.md
+              - WebSocket: platform/frontend/systems/websocket.md
+              - 可视化: platform/frontend/systems/visualization.md
+              - 认证: platform/frontend/systems/authentication.md
+      - Python 客户端:
+          - 概览: platform/client/README.md
+          - 文件概览: platform/client/files-overview.md
+          - 重要系统: platform/client/important-systems.md
+          - 系统文档:
+              - 核心: platform/client/systems/client-core.md
+              - 连接管理: platform/client/systems/connection-management.md
+              - 状态管理: platform/client/systems/state-management.md
+              - 事件总线: platform/client/systems/event-bus.md
+              - 渲染器: platform/client/systems/renderer-system.md
+              - 文件管理: platform/client/systems/file-management.md
+              - WS 协议: platform/client/systems/websocket-protocol.md
+      - aiga-bricks:
+          - 概览: platform/bricks/README.md
+          - 文件概览: platform/bricks/files-overview.md
+          - 重要系统: platform/bricks/important-systems.md
+          - GameInterface: platform/bricks/systems/game-interface.md
+      - Game-Maker:
+          - 概览: platform/game-maker/README.md
+          - Pipeline: platform/game-maker/pipeline.md
+          - Agents: platform/game-maker/agents.md
+          - 上下文管理: platform/game-maker/context-management.md
+          - Schema 校验: platform/game-maker/schemas.md
+          - 使用指南: platform/game-maker/usage-guide.md
+      - DevTool:
+          - 概览: platform/devtool/README.md
+          - 设计令牌: platform/devtool/systems/design-tokens.md
+          - 日志捕获: platform/devtool/systems/log-capture-design.md
+          - 调试标记: platform/devtool/systems/markers-design.md
+          - WS 协议: platform/devtool/systems/websocket_protocol.md
+      - 共享规范:
+          - 概览: platform/shared/README.md
+          - 游戏配置: platform/shared/game-config.md
+          - 文件清单: platform/shared/file-manifest.md
+          - JSON Patch: platform/shared/json-patch-reference.md
+      - 管理脚本:
+          - 概览: platform/scripts/README.md
+          - 创建管理员: platform/scripts/create-first-admin.md
+  - 部署运维:
+      - 概览: deploy/README.md
+      - 系统安装: deploy/installation.md
+      - 配置参考: deploy/configuration.md
+      - 后端部署: deploy/backend-deploy.md
+      - 前端部署: deploy/frontend-deploy.md
+      - 游戏与用户管理: deploy/game-management.md
+      - 问题排查: deploy/troubleshooting.md
+
+plugins:
+  - search
+  - mkdocstrings:
+      handlers:
+        python:
+          paths:
+            - python-package/aiga-bricks
+            - python-package/aiga-client
+          options:
+            docstring_style: google
+            show_source: true
+            show_root_heading: true
+            show_category_heading: true
+            merge_init_into_class: true
+            heading_level: 2
+            separate_signature: true
+            show_signature_annotations: true
+
+markdown_extensions:
+  - pymdownx.highlight:
+      anchor_linenums: true
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+  - pymdownx.inlinehilite
+  - admonition
+  - footnotes
+  - toc:
+      permalink: true

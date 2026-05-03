@@ -1,5 +1,18 @@
-# Vue 3 + TypeScript + Vite
+# AIGA Frontend
 
-This template should help get you started developing with Vue 3 and TypeScript in Vite. The template uses Vue 3 `<script setup>` SFCs, check out the [script setup docs](https://v3.vuejs.org/api/sfc-script-setup.html#sfc-script-setup) to learn more.
+> AI Game Arena 用户界面 — Vue 3 + TypeScript + Element Plus
 
-Learn more about the recommended Project Setup and IDE Support in the [Vue Docs TypeScript Guide](https://vuejs.org/guide/typescript/overview.html#project-setup).
+```bash
+npm install
+npm run dev        # http://localhost:5173
+npm run build      # 生产构建
+```
+
+## 文档
+
+完整开发文档见 [docs/platform/frontend/](docs/platform/frontend/README.md)，包含：
+- 目录结构与技术栈
+- 路由与权限设计
+- Visualizer 动态加载系统架构
+- Pinia 状态管理
+- WebSocket 通信流程

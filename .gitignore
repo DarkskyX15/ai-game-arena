@@ -11,4 +11,5 @@ __pycache__/
 temp/
 *.dev.json
 
+site/
 game-maker/game-maker.yaml

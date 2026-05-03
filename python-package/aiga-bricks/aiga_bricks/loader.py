@@ -91,7 +91,7 @@ class ModuleLoader:
     Example:
         >>> with ModuleLoader(Path("./games")) as ctx:
         ...     # 加载 Server Logic
-        ...     server_module = ctx.load_module("app.games.guess_number")
+        ...     server_module = ctx.load_module("games.guess_number")
         ...     game_factory = get_game_factory(server_module)
         ...     game = game_factory("game-001")
         ...     
@@ -134,7 +134,7 @@ class ModuleLoader:
         加载模块并记录
         
         Args:
-            module_path: 模块导入路径（如 app.games.guess_number）
+            module_path: 模块导入路径（如 games.guess_number）
             
         Returns:
             加载的模块

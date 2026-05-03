@@ -48,19 +48,19 @@ def _get_default_paths():
 
     # 尝试找到 backend 目录
     backend_dir = None
-    if (cwd / "app" / "games.json").exists():
+    if (cwd / "games.json").exists():
         backend_dir = cwd
-    elif (cwd / "backend" / "app" / "games.json").exists():
+    elif (cwd / "backend" / "games.json").exists():
         backend_dir = cwd / "backend"
     else:
         # 默认使用当前目录
         backend_dir = cwd
 
     return {
-        "registry_path": backend_dir / "app" / "games.json",
-        "backend_dir": backend_dir / "app" / "games",
-        "static_files_dir": backend_dir / "app" / "static" / "files",
-        "manifest_dir": backend_dir / "app" / "static" / "manifest",
+        "registry_path": backend_dir / "games.json",
+        "backend_dir": backend_dir / "games",
+        "static_files_dir": backend_dir / "static" / "files",
+        "manifest_dir": backend_dir / "static" / "manifest",
     }
 
 
@@ -83,7 +83,7 @@ def _check_registry_exists(registry_path: Path) -> bool:
     print()
     print("Please try one of the following:")
     print("  1. cd /path/to/backend && aiga <command>")
-    print("  2. aiga <command> --registry /path/to/backend/app/games.json")
+    print("  2. aiga <command> --registry /path/to/backend/games.json")
     print()
     return False
 
