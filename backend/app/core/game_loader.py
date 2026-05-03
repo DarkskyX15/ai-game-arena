@@ -26,7 +26,7 @@ class GameRegistryEntry:
     Attributes:
         name: 游戏显示名称
         description: 游戏描述
-        module: Python模块名，用于导入路径 app.games.{module}
+        module: Python模块名，用于导入路径 games.{module}
         version: 游戏版本
         config: 游戏配置结构定义（可选）
     """
@@ -122,7 +122,7 @@ class GameLoader:
         """
         动态加载游戏模块
         
-        使用 ModuleLoader 导入 app.games.{module} 模块
+        使用 ModuleLoader 导入 games.{module} 模块
         
         Args:
             game_type: 游戏类型唯一标识
@@ -137,7 +137,7 @@ class GameLoader:
             return None
         
         # 构建模块导入路径
-        module_path = f"app.games.{entry.module}"
+        module_path = f"games.{entry.module}"
         
         # 检查是否已加载，使用 get_module 获取
         module = self._module_loader.get_module(module_path)
@@ -290,7 +290,7 @@ class GameLoader:
             logger.error(f"Game type not found in registry: {game_type}")
             return False
         
-        module_path = f"app.games.{entry.module}"
+        module_path = f"games.{entry.module}"
         
         # 检查是否通过 ModuleLoader 加载
         if not self._module_loader.is_loaded(module_path):
@@ -328,7 +328,7 @@ class GameLoader:
         if not entry:
             return None
         
-        module_path = f"app.games.{entry.module}"
+        module_path = f"games.{entry.module}"
         
         return {
             "game_type": game_type,
