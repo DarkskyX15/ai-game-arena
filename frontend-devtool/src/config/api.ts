@@ -12,7 +12,7 @@
 export const API_PREFIX = '/api';
 
 /** DevTool 前端版本 */
-export const DEVTOOL_VERSION = '1.0.0';
+export const DEVTOOL_VERSION = '1.0.1';
 
 // ============================================
 // 衍生配置（基于当前 origin 自动推导）

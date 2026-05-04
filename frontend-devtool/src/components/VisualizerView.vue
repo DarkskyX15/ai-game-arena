@@ -9,6 +9,12 @@
             加载失败: {{ bridgeError }}
             <button class="action-btn" @click="reloadVisualizer">重试</button>
           </div>
+          <Transition name="overlay-fade">
+            <div v-if="isDisconnected" class="disconnected-overlay">
+              <span class="disconnected-icon">⚡</span>
+              <span class="disconnected-text">已断开连接</span>
+            </div>
+          </Transition>
           <div ref="containerRef" class="visualizer-container" />
         </div>
       </div>
@@ -28,6 +34,22 @@
               </div>
             </div>
             <div class="control-right">
+              <div class="connection-actions">
+                <button
+                  class="connection-btn disconnect-btn"
+                  :disabled="isDisconnected"
+                  @click="handleDisconnect"
+                >
+                  断开连接
+                </button>
+                <button
+                  class="connection-btn connect-btn"
+                  :disabled="!isDisconnected"
+                  @click="handleConnect"
+                >
+                  重新连接
+                </button>
+              </div>
               <div v-if="wsStore.fileList.length === 0" class="file-list-empty">暂无文件</div>
               <div v-else class="file-list-body">
                 <div v-for="(entry, index) in wsStore.fileList" :key="index" class="file-row">
@@ -52,7 +74,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch, onUnmounted } from 'vue'
+import { ref, computed, watch } from 'vue'
 import { useVisualizerTabsStore } from '@/stores/visualizerTabs'
 import { useWebSocketStore } from '@/stores/websocket'
 import { useVisualizerBridge } from '@/composables/useVisualizerBridge'
@@ -73,6 +95,22 @@ const { status: bridgeStatus, error: bridgeError, load, cleanup: cleanupBridge }
 const containerRef = ref<HTMLDivElement | null>(null)
 
 const instanceData = computed(() => visualizerStore.getInstance(props.instanceId))
+
+const isDisconnected = ref(false)
+
+function handleDisconnect() {
+  const inst = instanceData.value
+  if (!inst) return
+  wsStore.disconnectVisualizer(inst.playerId)
+  isDisconnected.value = true
+}
+
+function handleConnect() {
+  const inst = instanceData.value
+  if (!inst) return
+  wsStore.connectVisualizer(inst.playerId, inst.nickname, inst.mode)
+  isDisconnected.value = false
+}
 
 const visualizerContext = computed<VisualizerContext>(() => ({
   gameId: instanceData.value?.gameId || '',
@@ -111,11 +149,6 @@ function reloadVisualizer() {
 watch([() => props.instanceId, containerRef], () => {
   loadVisualizer()
 }, { immediate: true })
-
-onUnmounted(() => {
-  visualizerStore.unregisterVisualizerObject(props.instanceId)
-  cleanupBridge()
-})
 
 const visualizerStateInfoData = computed(() => {
   const baseData: Record<string, string | number> = {
@@ -199,6 +232,7 @@ function getEventPreview(event: DevEvent): string {
 }
 
 .preview-container {
+  position: relative;
   width: 100%;
   height: 100%;
   background-color: var(--color-bg-container);
@@ -225,7 +259,39 @@ function getEventPreview(event: DevEvent): string {
 }
 
 .error-hint {
-  color: var(--color-danger);
+  color: var(--color-error);
+}
+
+.disconnected-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  background-color: var(--color-overlay-default);
+  z-index: 10;
+  gap: var(--space-sm);
+}
+
+.disconnected-icon {
+  font-size: 32px;
+}
+
+.disconnected-text {
+  color: var(--color-text-primary);
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-bold);
+}
+
+.overlay-fade-enter-active,
+.overlay-fade-leave-active {
+  transition: opacity var(--duration-slow) var(--ease-default);
+}
+
+.overlay-fade-enter-from,
+.overlay-fade-leave-to {
+  opacity: 0;
 }
 
 /* 下栏 */
@@ -284,6 +350,63 @@ function getEventPreview(event: DevEvent): string {
 .control-right {
   width: 60%;
   overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+}
+
+.connection-actions {
+  display: flex;
+  gap: var(--space-xs);
+  padding-bottom: var(--space-sm);
+  margin-bottom: var(--space-sm);
+  border-bottom: 1px solid var(--color-border-default);
+  flex-shrink: 0;
+}
+
+.connection-btn {
+  flex: 1;
+  padding: var(--space-xs) var(--space-sm);
+  border: 1px solid var(--color-border-default);
+  border-radius: var(--radius-sm);
+  font-size: var(--font-size-sm);
+  cursor: pointer;
+  filter: grayscale(0);
+  transition:
+    filter var(--duration-fast) var(--ease-default),
+    background-color var(--duration-fast) var(--ease-default);
+}
+
+.connection-btn:disabled {
+  filter: grayscale(100%);
+  cursor: not-allowed;
+}
+
+.disconnect-btn {
+  background-color: var(--color-bg-card);
+  color: var(--color-text-primary);
+  border-color: var(--color-error);
+}
+
+.disconnect-btn:hover {
+  background-color: var(--color-error);
+}
+
+.disconnect-btn:disabled {
+  background-color: var(--color-error);
+}
+
+.connect-btn {
+  background-color: var(--color-bg-card);
+  color: var(--color-text-primary);
+  border-color: var(--color-primary);
+}
+
+.connect-btn:hover {
+  background-color: var(--color-primary);
+}
+
+.connect-btn:disabled {
+  background-color: var(--color-primary);
 }
 
 .file-list-empty {
@@ -296,7 +419,6 @@ function getEventPreview(event: DevEvent): string {
 .file-list-body {
   display: flex;
   flex-direction: column;
-  
 }
 
 .file-row {

@@ -28,6 +28,9 @@
   --color-warning: #ecdb3f;
   --color-error: #e63e1c;
 
+  /* 颜色 - 覆盖层 */
+  --color-overlay-default: rgba(0, 0, 0, 0.45);
+
   /* 长度 - 间距 */
   --space-xs: 2px;
   --space-sm: 4px;

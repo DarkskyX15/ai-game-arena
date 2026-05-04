@@ -180,6 +180,7 @@ const BUILTIN_SYSTEM_EVENTS: EventTypeItem[] = [
   { key: 'add_player', label: 'add_player', group: 'system' },
   { key: 'kick_player', label: 'kick_player', group: 'system' },
   { key: 'player_disconnect', label: 'player_disconnect', group: 'system' },
+  { key: 'player_reconnect', label: 'player_reconnect', group: 'system' },
 ];
 
 const CUSTOM_GAME_EVENT: EventTypeItem = { key: 'custom', label: 'custom', group: 'custom' };
@@ -244,6 +245,8 @@ function applyEventDefault(type: string) {
   } else if (type === 'kick_player') {
     eventData.value = JSON.stringify({ player_id: '' }, null, 2);
   } else if (type === 'player_disconnect') {
+    eventData.value = JSON.stringify({ player_id: '' }, null, 2);
+  } else if (type === 'player_reconnect') {
     eventData.value = JSON.stringify({ player_id: '' }, null, 2);
   } else if (type === 'update_config') {
     eventData.value = JSON.stringify({ config: {} }, null, 2);

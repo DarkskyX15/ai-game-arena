@@ -44,7 +44,7 @@
     <!-- 面板内容 - KeepAlive + component :is 确保跨面板切换不销毁 -->
     <div class="panel-content-wrapper">
       <Transition :name="transitionName" mode="out-in">
-        <KeepAlive>
+        <KeepAlive :include="keepAliveInclude">
           <component
             :is="currentViewComponent"
             :key="currentViewKey"
@@ -176,6 +176,16 @@ const currentInstanceId = computed(() => {
   return uiStore.activePanel === 'renderer'
     ? rendererStore.activeInstanceId
     : visualizerStore.activeInstanceId;
+});
+
+// KeepAlive 动态缓存列表：仅保留仍有活跃实例的组件类型
+// 当某类型的实例全部移除后，对应组件名从 include 中移除，
+// KeepAlive 自动销毁其缓存 → 触发 onUnmounted（作为安全兜底）
+const keepAliveInclude = computed(() => {
+  const names: string[] = ['EmptyPlaceholder'];
+  if (rendererStore.hasInstances) names.push('RendererView');
+  if (visualizerStore.hasInstances) names.push('VisualizerView');
+  return names;
 });
 
 watch(currentViewKey, (newKey, oldKey) => {

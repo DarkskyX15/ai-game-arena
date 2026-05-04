@@ -5,6 +5,7 @@ import { useWebSocketStore } from '@/stores/websocket'
 
 // ========== 模块级单例：共享 JS 加载状态 ==========
 let _scriptPromise: Promise<void> | null = null
+let _scriptElement: HTMLScriptElement | null = null
 let _refCount = 0
 
 function _isBuildMode(): boolean {
@@ -41,6 +42,7 @@ async function ensureScriptLoaded(): Promise<void> {
       }
       el.onerror = () => reject(new Error(`Failed to load: ${url}`))
       document.head.appendChild(el)
+      _scriptElement = el
     })
   })()
 
@@ -50,12 +52,48 @@ async function ensureScriptLoaded(): Promise<void> {
 function releaseScript(): void {
   _refCount--
   if (_refCount <= 0) {
-    _refCount = 0
-    _scriptPromise = null
-    if (_isBuildMode() && (window as any).createVisualizer) {
+    _doRelease()
+  }
+}
+
+/**
+ * 对外暴露的逐实例清理：递减引用计数，仅当计数归零时释放脚本资源。
+ * 供 visualizerTabs.removeInstance() 调用。
+ */
+export { releaseScript as decrementAndReleaseScript }
+
+function _doRelease(): void {
+  _refCount = 0
+  _scriptPromise = null
+
+  if (_isBuildMode()) {
+    if ((window as any).createVisualizer) {
       delete (window as any).createVisualizer
     }
+
+    if (_scriptElement) {
+      try { _scriptElement.remove() } catch { /* already removed */ }
+      _scriptElement = null
+    }
+
+    // 防御性清理：移除所有 src 以 FILES_URL 开头的 script 标签
+    // 使用 startsWith 匹配前缀，自动兼容 ?t= 时间戳参数变化
+    const allScripts = document.querySelectorAll('script[src]')
+    allScripts.forEach((el) => {
+      const src = (el as HTMLScriptElement).src
+      if (src.startsWith(FILES_URL)) {
+        el.remove()
+      }
+    })
   }
+}
+
+/**
+ * 强制释放所有脚本资源（无视引用计数）
+ * 供 visualizerTabs.clearAll() / reload 流程显式调用
+ */
+export function forceReleaseAllScripts(): void {
+  _doRelease()
 }
 
 // ========== 每个 VisualizerView 独立的实例管理 ==========
@@ -92,11 +130,14 @@ export function useVisualizerBridge() {
   }
 
   function cleanup() {
+    const hadInstance = _instance !== null
     if (_instance) {
       try { _instance.cleanup() } catch (e) { /* ignore */ }
       _instance = null
     }
-    releaseScript()
+    if (hadInstance) {
+      releaseScript()
+    }
     status.value = 'idle'
     error.value = null
   }

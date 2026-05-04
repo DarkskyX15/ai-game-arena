@@ -30,6 +30,9 @@
   --color-warning: #ecb500;
   --color-error: #ff775c;
 
+  /* 颜色 - 覆盖层 */
+  --color-overlay-default: rgba(255, 255, 255, 0.45);
+
   /* 长度 - 间距 (与夜间模式一致) */
   --space-xs: 2px;
   --space-sm: 4px;

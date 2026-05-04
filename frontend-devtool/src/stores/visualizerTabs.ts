@@ -2,6 +2,7 @@ import { defineStore } from 'pinia';
 import { ref, computed } from 'vue';
 import type { VisualizerInstance, DevEvent } from '@/types';
 import type { VisualizerObject } from '@/composables/visualizerTypes';
+import { decrementAndReleaseScript, forceReleaseAllScripts } from '@/composables/useVisualizerBridge';
 
 export const useVisualizerTabsStore = defineStore('visualizerTabs', () => {
   // ============================================
@@ -62,17 +63,29 @@ export const useVisualizerTabsStore = defineStore('visualizerTabs', () => {
 
   /**
    * 移除指定实例
+   *
+   * 主动清理 VisualizerObject 实例并递减脚本引用计数，
+   * 不再依赖组件 onUnmounted 的被动清理路径。
    */
   function removeInstance(id: string): void {
     const index = instances.value.findIndex(inst => inst.id === id);
     if (index === -1) return;
+
+    // 清理 VisualizerObject 实例
+    const obj = _visualizerObjects.get(id);
+    if (obj) {
+      try { obj.cleanup() } catch { /* ignore */ }
+      _visualizerObjects.delete(id);
+    }
+
+    // 递减脚本引用计数（归零时自动释放 DOM 节点）
+    decrementAndReleaseScript();
 
     instances.value.splice(index, 1);
 
     // 如果删除的是当前激活的实例，切换到相邻实例
     if (activeInstanceId.value === id) {
       if (instances.value.length > 0) {
-        // 优先切换到前一个，如果没有则切换到第一个
         const newIndex = Math.min(index, instances.value.length - 1);
         activeInstanceId.value = instances.value[Math.max(0, newIndex)].id;
       } else {
@@ -150,12 +163,23 @@ export const useVisualizerTabsStore = defineStore('visualizerTabs', () => {
 
   /**
    * 清空所有实例
+   *
+   * 主动清理所有 VisualizerObject 并强制释放脚本资源，
+   * 不依赖组件生命周期（reload 场景下 KeepAlive 会阻止 onUnmounted）。
    */
   function clearAll(): void {
+    // 清理所有 VisualizerObject 实例
+    for (const obj of _visualizerObjects.values()) {
+      try { obj.cleanup() } catch { /* ignore */ }
+    }
+    _visualizerObjects.clear();
+
+    // 强制释放脚本 DOM 节点和全局函数
+    forceReleaseAllScripts();
+
     instances.value = [];
     activeInstanceId.value = '';
     gameState.value = {};
-    _visualizerObjects.clear();
   }
 
   /**
