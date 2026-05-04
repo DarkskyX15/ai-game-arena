@@ -254,16 +254,31 @@ class ServerRunner:
             logger.error(f"Cannot add player: game {self._game_id} not initialized")
             return False
 
+        # 重连检测（在状态/满员检查之前）
+        if player_id in self._players:
+            existing = self._players[player_id]
+            if existing.is_connected:
+                logger.warning(f"Player {player_id} already connected, rejecting duplicate")
+                return False
+            # 离线玩家，允许重连
+            existing.is_connected = True
+            try:
+                await self.send_system_event(
+                    "player_reconnect",
+                    {"player_id": player_id},
+                    source=player_id
+                )
+            except Exception as e:
+                logger.error(f"Error sending player_reconnect for {player_id}: {e}")
+            logger.info(f"Player {player_id} reconnected to game {self._game_id}")
+            return True
+
         if self._status != GameStatus.WAITING:
             logger.warning(f"Cannot add player: game {self._game_id} is not waiting (status={self._status})")
             return False
 
         if self._game.is_full():
             logger.warning(f"Cannot add player: game {self._game_id} is full")
-            return False
-
-        if player_id in self._players:
-            logger.warning(f"Player {player_id} already exists")
             return False
 
         player_type = self._get_player_type_from_id(player_id)
@@ -347,6 +362,15 @@ class ServerRunner:
             return False
 
         player.is_connected = True
+        if self._game:
+            try:
+                await self.send_system_event(
+                    "player_reconnect",
+                    {"player_id": player_id},
+                    source=player_id
+                )
+            except Exception as e:
+                logger.error(f"Error sending player_reconnect for {player_id}: {e}")
         logger.info(f"Player {player_id} reconnected to game {self._game_id}")
         return True
 

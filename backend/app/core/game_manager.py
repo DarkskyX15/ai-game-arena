@@ -147,6 +147,13 @@ class GameSession:
                     return None
                 # 玩家离线，允许重连
                 player.is_connected = True
+                try:
+                    await self.game.on_system_event("player_reconnect", {
+                        "player_id": player.player_id,
+                        "user_id": user_id
+                    })
+                except Exception as e:
+                    logger.error(f"Error sending player_reconnect for {player.player_id}: {e}")
                 logger.info(f"Player {player.player_id} reconnected to game {self.game_id}")
                 return player.player_id
             if api_key_id and player.api_key_id == api_key_id:
@@ -157,6 +164,13 @@ class GameSession:
                     return None
                 # Agent 离线，允许重连
                 player.is_connected = True
+                try:
+                    await self.game.on_system_event("player_reconnect", {
+                        "player_id": player.player_id,
+                        "user_id": player.user_id
+                    })
+                except Exception as e:
+                    logger.error(f"Error sending player_reconnect for {player.player_id}: {e}")
                 logger.info(f"Agent {player.player_id} reconnected to game {self.game_id}")
                 return player.player_id
 

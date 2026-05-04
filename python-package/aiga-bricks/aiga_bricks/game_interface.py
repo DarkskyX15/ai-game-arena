@@ -5,21 +5,21 @@
 """
 
 from abc import ABC, abstractmethod
-from typing import Dict, Any, Optional, Callable, Awaitable
+from typing import Dict, Any, Optional, Callable, Coroutine
 
 
 # ========== 回调函数类型定义 ==========
 
-StateChangedCallback = Callable[[bool], Awaitable[None]]
+StateChangedCallback = Callable[[bool], Coroutine[Any, None, None]]
 """状态变化回调：通过 game.get_state() 自动获取最新状态"""
 
-GameEventCallback = Callable[[str, str, Dict[str, Any]], Awaitable[None]]
+GameEventCallback = Callable[[str, str, Dict[str, Any]], Coroutine[Any, None, None]]
 """游戏事件回调"""
 
-SystemEventCallback = Callable[[str, Dict[str, Any]], Awaitable[Dict[str, Any]]]
+SystemEventCallback = Callable[[str, Dict[str, Any]], Coroutine[Any, None, Dict[str, Any]]]
 """系统事件回调"""
 
-SendGameEventMethod = Callable[[str, str, Dict[str, Any]], Awaitable[None]]
+SendGameEventMethod = Callable[[str, str, Dict[str, Any]], Coroutine[Any, None, None]]
 """发送游戏事件方法"""
 
 
@@ -57,7 +57,7 @@ class GameInterface(ABC):
         self.send_game_event: Optional[SendGameEventMethod] = None
         
         # 通知 GameSession 移除玩家的回调（由 GameSession 注入）
-        self.on_remove_player: Optional[Callable[[str], Awaitable[bool]]] = None
+        self.on_remove_player: Optional[Callable[[str], Coroutine[Any, None, None]]] = None
     
     @abstractmethod
     def setup(self, config: Dict[str, Any]) -> Optional[Dict[str, Any]]:
