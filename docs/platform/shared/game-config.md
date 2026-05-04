@@ -215,7 +215,7 @@ game-modules/{game_name}/
 
 | 字段 | 类型 | 必填 | 说明 |
 |------|------|------|------|
-| `type` | string | 是 | 数据类型：`int`, `float`, `str`, `bool`, `group` |
+| `type` | string | 是 | 数据类型：`int`, `float`, `str`, `bool`, `group`, `json` |
 | `name` | string | 是 | 配置项显示名称 |
 | `description` | string | 是 | 配置项详细说明 |
 | `default` | any | 是 | 默认值，类型必须与 `type` 匹配 |
@@ -418,6 +418,98 @@ game-modules/{game_name}/
 
 ---
 
+### 4.6 JSON 类型（json）
+
+`json` 类型用于接受任意 JSON 对象或数组的复杂配置项。前端以代码编辑器式 textarea 渲染，支持实时校验。
+
+#### 特性
+
+- **灵活的数据结构**：支持任意 JSON 对象或数组，适用于复杂规则配置
+- **代码编辑器渲染**：前端以等宽字体 textarea 渲染，用户体验接近代码编辑器
+- **实时校验**：失去焦点时自动校验 JSON 格式，格式错误时显示红色错误提示
+- **默认值保留**：`default` 字段为合法的 JSON 对象/数组，前端自动格式化显示
+- **无 extras**：json 类型不支持 extras 字段
+
+#### 定义示例
+
+**基础用法 — JSON 对象**：
+
+```json
+{
+    "custom_rules": {
+        "type": "json",
+        "name": "自定义规则",
+        "description": "自定义游戏规则配置（JSON 格式）",
+        "default": {
+            "enable_feature_x": true,
+            "max_items": 10,
+            "allowed_actions": ["move", "attack", "defend"]
+        }
+    }
+}
+```
+
+**基础用法 — JSON 数组**：
+
+```json
+{
+    "item_table": {
+        "type": "json",
+        "name": "道具表",
+        "description": "游戏道具列表配置",
+        "default": [
+            { "id": 1, "name": "盾牌", "effect": "defense_up" },
+            { "id": 2, "name": "药水", "effect": "heal" }
+        ]
+    }
+}
+```
+
+#### 提交时的数据结构
+
+`json` 类型的值原样提交，后端在 `GameInterface.setup(config)` 中直接获取到解析后的对象：
+
+```json
+{
+    "custom_rules": {
+        "enable_feature_x": true,
+        "max_items": 10,
+        "allowed_actions": ["move", "attack", "defend"]
+    },
+    "item_table": [
+        { "id": 1, "name": "盾牌", "effect": "defense_up" },
+        { "id": 2, "name": "药水", "effect": "heal" }
+    ]
+}
+```
+
+**后端接收示例**：
+
+```python
+class MyGame(GameInterface):
+    def setup(self, config: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        rules = config["custom_rules"]
+        # rules 已经是解析后的 dict 对象
+        if rules.get("enable_feature_x"):
+            self._init_feature_x()
+
+        items = config["item_table"]
+        # items 已经是解析后的 list 对象
+        for item in items:
+            self._register_item(item["id"], item["name"])
+
+        return None
+```
+
+#### 使用建议
+
+- **适用场景**：规则引擎配置、道具/角色属性表、自定义事件映射等结构复杂的配置
+- **不适用场景**：简单的基础类型值（应使用 `int`/`float`/`str`/`bool`）
+- **默认值必填**：为提供良好的初始编辑体验，务必提供有意义的 `default` 值
+- **后端校验**：json 类型的值仅在前端做格式校验，业务逻辑校验应在 `setup()` 中完成
+
+---
+
 ## 五、Files 文件映射
 
 `files` 对象定义了游戏模块的文件结构，用于自动加载和验证。
@@ -551,7 +643,7 @@ GameLoader 在加载 game.json 时会进行基础验证：
 required_fields = ["type", "name", "description", "module", "version"]
 
 # 检查 config 字段类型
-# - type 必须是 int/float/str/bool/group 之一
+# - type 必须是 int/float/str/bool/group/json 之一
 # - group 必须有 values 字段
 # - 基础字段必须有 name/description/default
 ```

@@ -118,6 +118,21 @@
     </el-form-item>
   </div>
 
+  <!-- json 类型：代码编辑器式 textarea -->
+  <div v-else-if="config.type === 'json'" class="config-item">
+    <el-form-item :label="config.name" :error="jsonError">
+      <p v-if="config.description" class="item-description">{{ config.description }}</p>
+      <el-input
+        v-model="jsonText"
+        type="textarea"
+        :rows="8"
+        :placeholder="config.description || '请输入 JSON 配置'"
+        class="json-textarea"
+        @blur="handleJsonBlur"
+      />
+    </el-form-item>
+  </div>
+
   <!-- 未知类型 -->
   <div v-else class="config-item unknown-type">
     <el-alert
@@ -129,11 +144,11 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+import { ref, computed, watch, onMounted } from 'vue'
 
 // 配置项定义接口
 interface ConfigItemDef {
-  type: 'int' | 'float' | 'str' | 'bool' | 'group'
+  type: 'int' | 'float' | 'str' | 'bool' | 'group' | 'json'
   name: string
   description?: string
   default?: any
@@ -210,6 +225,81 @@ function setGroupValue(key: string, value: any) {
   newValue[key] = value
   emit('update:modelValue', newValue)
 }
+
+// ===== json 类型相关 =====
+
+// textarea 中显示的 JSON 字符串（格式化后）
+const jsonText = ref('')
+
+// JSON 解析错误信息（为空表示解析成功）
+const jsonError = ref('')
+
+/**
+ * 将 modelValue 对象序列化为格式化的 JSON 字符串
+ * 用于 textarea 显示
+ */
+function syncJsonTextFromModel() {
+  if (props.config.type !== 'json') return
+  try {
+    if (props.modelValue !== undefined && props.modelValue !== null) {
+      jsonText.value = JSON.stringify(props.modelValue, null, 2)
+    } else {
+      jsonText.value = ''
+    }
+    jsonError.value = ''
+  } catch {
+    jsonText.value = ''
+    jsonError.value = '无法序列化当前值'
+  }
+}
+
+/**
+ * textarea 失去焦点时，尝试解析 JSON 字符串
+ * 解析成功则 emit 解析后的对象，失败则显示错误
+ */
+function handleJsonBlur() {
+  if (props.config.type !== 'json') return
+
+  const trimmed = jsonText.value.trim()
+  // 允许空字符串（视为清空配置）
+  if (trimmed === '') {
+    jsonError.value = ''
+    emit('update:modelValue', null)
+    return
+  }
+
+  try {
+    const parsed = JSON.parse(trimmed)
+    jsonError.value = ''
+    emit('update:modelValue', parsed)
+  } catch (e) {
+    const message = e instanceof SyntaxError ? e.message : 'JSON 格式错误'
+    jsonError.value = message
+  }
+}
+
+// 组件挂载时，将外部 modelValue 同步到 jsonText
+onMounted(() => {
+  syncJsonTextFromModel()
+})
+
+// 监听外部 modelValue 变化（非 jsonText 自身触发的更新），同步到 jsonText
+// 仅在 json 类型时生效
+watch(
+  () => props.modelValue,
+  (newValue) => {
+    if (props.config.type !== 'json') return
+    try {
+      const currentJson = JSON.stringify(newValue, null, 2)
+      // 仅当外部值与当前显示不同时才更新（避免与 textarea 自身修改冲突）
+      if (currentJson !== jsonText.value) {
+        syncJsonTextFromModel()
+      }
+    } catch {
+      syncJsonTextFromModel()
+    }
+  }
+)
 </script>
 
 <style scoped lang="scss">
@@ -289,5 +379,15 @@ function setGroupValue(key: string, value: any) {
 
 .unknown-type {
   margin: 8px 0;
+}
+
+// json 类型：textarea 使用等宽字体
+.json-textarea {
+  :deep(textarea) {
+    font-family: 'Consolas', 'Monaco', 'Courier New', monospace;
+    font-size: 13px;
+    line-height: 1.6;
+    tab-size: 2;
+  }
 }
 </style>

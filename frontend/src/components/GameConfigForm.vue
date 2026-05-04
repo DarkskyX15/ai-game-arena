@@ -22,7 +22,7 @@ import ConfigItem from './config-form/ConfigItem.vue'
 
 // 配置项定义接口
 interface ConfigItemDef {
-  type: 'int' | 'float' | 'str' | 'bool' | 'group'
+  type: 'int' | 'float' | 'str' | 'bool' | 'group' | 'json'
   name: string
   description?: string
   default?: any
