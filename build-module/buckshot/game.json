@@ -1,7 +1,7 @@
 {
   "type": "buckshot",
-  "name": "Buckshot",
-  "description": "AIGA game module created by Darksky",
+  "name": "恶魔轮盘 / Buckshot Roulette",
+  "description": "PVP双人霰弹枪策略博弈。玩家共同选择弹膛中实弹与空包弹的配比（后手先选、先手后选），抽道具时隐藏信息、装填后公开，通过射击自己或对手在子轮次间轮换先手/后手角色，直到一方HP归零扣减机会次数。",
   "module": "buckshot",
   "version": "1.0.0",
   "extra": {
@@ -9,13 +9,125 @@
     "license": "All Rights Reserved",
     "year": "2026"
   },
-  "config": {},
+  "config": {
+    "game_settings": {
+      "type": "group",
+      "name": "游戏设置",
+      "description": "核心游戏参数",
+      "values": {
+        "initial_chances": {
+          "type": "int",
+          "name": "初始机会次数",
+          "description": "每位玩家的初始机会次数，归零即游戏失败。",
+          "default": 3,
+          "extras": { "type": "slider", "min": 1, "max": 10, "step": 1 }
+        },
+        "first_player": {
+          "type": "str",
+          "name": "首轮先手",
+          "description": "第一轮由谁先手。",
+          "default": "dealer",
+          "extras": { "type": "enum", "options": ["dealer", "challenger", "random"] }
+        }
+      }
+    },
+    "hp_settings": {
+      "type": "group",
+      "name": "生命值设置",
+      "description": "每轮生命值随机范围",
+      "values": {
+        "hp_min": {
+          "type": "int",
+          "name": "生命值下限",
+          "description": "每轮生命值随机范围的下限。",
+          "default": 4,
+          "extras": { "type": "slider", "min": 1, "max": 10, "step": 1 }
+        },
+        "hp_max": {
+          "type": "int",
+          "name": "生命值上限",
+          "description": "每轮生命值随机范围的上限。",
+          "default": 6,
+          "extras": { "type": "slider", "min": 2, "max": 10, "step": 1 }
+        }
+      }
+    },
+    "shell_settings": {
+      "type": "group",
+      "name": "弹药装填设置",
+      "description": "玩家共筑弹膛：half_shells范围及每位玩家各自的弹药类型约束",
+      "values": {
+        "half_min_shells": {
+          "type": "int",
+          "name": "half_shells 下限 (minN)",
+          "description": "每位玩家选择弹药数的最小值。总弹药 = 2 × half_shells。",
+          "default": 1,
+          "extras": { "type": "slider", "min": 1, "max": 4, "step": 1 }
+        },
+        "half_max_shells": {
+          "type": "int",
+          "name": "half_shells 上限 (maxN)",
+          "description": "每位玩家选择弹药数的最大值。",
+          "default": 3,
+          "extras": { "type": "slider", "min": 1, "max": 5, "step": 1 }
+        },
+        "live_constraints": {
+          "type": "json",
+          "name": "实弹约束",
+          "description": "按每位玩家的选择数 half_shells（键: 1/2/3）映射该玩家实弹数量 [min, max] 约束。对每位玩家独立校验。",
+          "default": {
+            "1": [0, 1],
+            "2": [0, 2],
+            "3": [1, 2]
+          }
+        },
+        "blank_constraints": {
+          "type": "json",
+          "name": "空包弹约束",
+          "description": "按每位玩家的选择数 half_shells（键: 1/2/3）映射该玩家空包弹数量 [min, max] 约束。对每位玩家独立校验。",
+          "default": {
+            "1": [0, 1],
+            "2": [0, 2],
+            "3": [1, 2]
+          }
+        }
+      }
+    },
+    "item_settings": {
+      "type": "group",
+      "name": "道具设置",
+      "description": "道具分配与道具池参数",
+      "values": {
+        "items_per_refill": {
+          "type": "int",
+          "name": "每次装填道具数",
+          "description": "每次弹药装填时每位玩家获得的道具数量。",
+          "default": 2,
+          "extras": { "type": "slider", "min": 0, "max": 5, "step": 1 }
+        },
+        "max_items": {
+          "type": "int",
+          "name": "道具持有上限",
+          "description": "每位玩家可持有的道具数量上限。",
+          "default": 8,
+          "extras": { "type": "slider", "min": 1, "max": 10, "step": 1 }
+        },
+        "enable_extended_items": {
+          "type": "bool",
+          "name": "启用扩展道具",
+          "description": "是否在道具池中加入一次性手机、过期药物、逆变器、肾上腺素四种扩展道具。",
+          "default": false
+        }
+      }
+    }
+  },
   "files": {
-    "backend": ["__init__.py", "server.py"],
+    "backend": ["__init__.py", "server.py", "state.py", "items.py"],
     "client": [
       {"path": "renderer/renderer.py", "prefix": "renderer/", "type": "renderer"},
       {"path": "renderer/__init__.py", "prefix": "renderer/", "type": "renderer"},
-      {"path": "visualizer/visualizer.js", "prefix": "visualizer/", "type": "visualizer_index"}
+      {"path": "buckshot-visualizer/dist/visualizer.iife.js", "prefix": "buckshot-visualizer/dist/", "type": "visualizer_index"},
+      {"path": "buckshot-visualizer/dist/style.css", "prefix": "buckshot-visualizer/dist/", "type": "visualizer_style"}
     ]
   }
 }

@@ -1,70 +1,91 @@
-import type { VisualizerInstance, VisualizerContext } from './types';
-import { createApp, App } from 'vue';
-import AppComponent from './App.vue';
+import type { VisualizerInstance, VisualizerContext } from './types'
+import { createApp, App } from 'vue'
+import AppComponent from './App.vue'
 
-/**
- * 游戏状态类型定义
- * 根据实际游戏需求修改
- */
-interface PlayerInfo {
-  id: string;
-  nickname: string;
-  isReady: boolean;
-  [key: string]: any;
-}
-
-interface GameState {
-  players: PlayerInfo[];
-  status: 'waiting' | 'playing' | 'paused' | 'ended';
-  currentRound: number;
-  [key: string]: any;
-}
+// 模块级：buckshot 样式单例 + 引用计数
+let _styleRefCount = 0
+let _styleElement: HTMLStyleElement | null = null
 
 class BuckshotVisualizer implements VisualizerInstance {
-  private _container: HTMLElement | null = null;
-  private _context: VisualizerContext | null = null;
-  private app: App | null = null;
+  private app: App | null = null
+  private instanceId = crypto.randomUUID()
 
   initialize(container: HTMLElement, context: VisualizerContext): void {
-    this._container = container;
-    this._context = context;
+    if (this.app) {
+      this.cleanup()
+    }
 
-    this.app = createApp(AppComponent, {
-      gameType: context.gameType,
-      mode: context.mode,
-      playerId: context.playerId,
-      getState: context.getState,
-      sendGameEvent: context.sendGameEvent,
-      getBlob: context.getBlob
-    });
+    const mountApp = () => {
+      this.app = createApp(AppComponent, {
+        instanceId: this.instanceId,
+        gameType: context.gameType,
+        mode: context.mode,
+        playerId: context.playerId,
+        getState: context.getState,
+        sendGameEvent: context.sendGameEvent,
+        getBlob: context.getBlob,
+      })
+      this.app.mount(container)
+    }
 
-    this.app.mount(container);
+    // 检查 DOM 中是否已有 buckshot 样式
+    const existing = document.querySelector('style[data-viz="buckshot"]') as HTMLStyleElement | null
+    if (existing) {
+      _styleElement = existing
+      _styleRefCount++
+      mountApp()
+      return
+    }
+
+    // 首次加载：通过 getBlob 获取 CSS 文本 → 注入 <style data-viz="buckshot">
+    context.getBlob('style.css').then(async url => {
+      try {
+        if (url) {
+          const resp = await fetch(url)
+          const css = await resp.text()
+          const style = document.createElement('style')
+          style.setAttribute('data-viz', 'buckshot')
+          style.textContent = css
+          document.head.appendChild(style)
+          _styleElement = style
+        }
+      } finally {
+        _styleRefCount++
+        mountApp()
+      }
+    }).catch(() => {
+      _styleRefCount++
+      mountApp()
+    })
   }
 
   cleanup(): void {
     if (this.app) {
-      this.app.unmount();
-      this.app = null;
+      this.app.unmount()
+      this.app = null
     }
-    this._container = null;
-    this._context = null;
+    _styleRefCount = Math.max(0, _styleRefCount - 1)
+    if (_styleRefCount === 0 && _styleElement) {
+      _styleElement.remove()
+      _styleElement = null
+    }
   }
 
-  onStateUpdate(isFull: boolean, state: GameState, version: number): void {
-    window.dispatchEvent(new CustomEvent('game-state-update', {
-      detail: { state, version, isFull }
-    }));
+  onStateUpdate(_isFull: boolean, state: any, version: number): void {
+    window.dispatchEvent(new CustomEvent(`game-state-update-${this.instanceId}`, {
+      detail: { state, version }
+    }))
   }
 
   onGameEvent(eventType: string, data: any): void {
-    window.dispatchEvent(new CustomEvent('game-event', {
+    window.dispatchEvent(new CustomEvent(`game-event-${this.instanceId}`, {
       detail: { eventType, data }
-    }));
+    }))
   }
 }
 
 function createVisualizer(): VisualizerInstance {
-  return new BuckshotVisualizer();
+  return new BuckshotVisualizer()
 }
 
-(window as any).createVisualizer = createVisualizer;
+(window as any).createVisualizer = createVisualizer
