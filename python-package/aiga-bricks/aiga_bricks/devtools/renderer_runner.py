@@ -384,7 +384,7 @@ class RendererRunner:
                 "data": data
             }
         }
-        await self._ws_handler.send_message(message)
+        self._ws_handler.send_message(message)
 
     async def send_renderer_response(self, player_id: str) -> None:
         """
@@ -400,7 +400,7 @@ class RendererRunner:
 
         try:
             filtered_state = instance.renderer.filtered_state
-            await self._ws_handler.send_message({
+            self._ws_handler.send_message({
                 "type": "renderer_response",
                 "payload": {
                     "player_id": player_id,
@@ -454,7 +454,7 @@ class RendererRunner:
         }
 
         try:
-            await self._ws_handler.send_message(message)
+            self._ws_handler.send_message(message)
             logger.debug(f"Renderer client event '{event_type}' from {player_id} emitted")
         except Exception as e:
             logger.exception(f"Error emitting renderer client event from {player_id}: {e}")
@@ -508,7 +508,7 @@ class RendererRunner:
         if not self._ws_handler:
             return
 
-        asyncio.ensure_future(self._ws_handler.send_message({
+        self._ws_handler.send_message({
             "type": "renderer_log",
             "payload": {
                 "source_type": source_type,
@@ -517,7 +517,7 @@ class RendererRunner:
                 "timestamp": timestamp,
                 "renderer_id": lid
             }
-        }))
+        })
 
 
 class _RendererLogHandler(logging.Handler):

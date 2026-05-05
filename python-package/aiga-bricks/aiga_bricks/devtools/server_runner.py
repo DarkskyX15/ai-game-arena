@@ -395,7 +395,7 @@ class ServerRunner:
 
         del self._players[player_id]
 
-        await self._ws_handler.send_message({
+        self._ws_handler.send_message({
             "type": "game_comm",
             "payload": {
                 "direction": "C2S",
@@ -453,7 +453,7 @@ class ServerRunner:
 
         try:
             await self._game.on_game_event(player_id, event_type, data)
-            await self._ws_handler.send_message({
+            self._ws_handler.send_message({
                 "type": "game_comm",
                 "payload": {
                     "direction": "C2S",
@@ -467,7 +467,7 @@ class ServerRunner:
                     player_id, "C2S", event_type, data
                 )
             else:
-                await self._ws_handler.send_message({
+                self._ws_handler.send_message({
                     "type": "visualizer_comm",
                     "payload": {
                         "player_id": player_id,
@@ -497,7 +497,7 @@ class ServerRunner:
         """
         try:
             result = await self._game.on_system_event(event_type, data)
-            await self._ws_handler.send_message({
+            self._ws_handler.send_message({
                 "type": "game_comm",
                 "payload": {
                     "direction": "C2S",
@@ -582,7 +582,7 @@ class ServerRunner:
 
             self._state_version += 1
 
-            await self._ws_handler.send_message(message)
+            self._ws_handler.send_message(message)
 
             await self._renderer_runner.send_state_update(new_state, self._state_version)
 
@@ -621,13 +621,12 @@ class ServerRunner:
                 }
             }
 
-            await self._ws_handler.send_message(message)
+            self._ws_handler.send_message(message)
 
             if target_player_id is None or self._get_player_type_from_id(player_id) == "agent":
                 await self._renderer_runner.send_game_event(event_type, data, target_player_id)
 
-            # 通过 game_comm 记录通讯事件
-            await self._ws_handler.send_message({
+            self._ws_handler.send_message({
                 "type": "game_comm",
                 "payload": {
                     "direction": "S2C",
@@ -657,7 +656,7 @@ class ServerRunner:
         if not self._ws_handler:
             return
 
-        asyncio.ensure_future(self._ws_handler.send_message({
+        self._ws_handler.send_message({
             "type": "game_log",
             "payload": {
                 "source_type": source_type,
@@ -665,7 +664,7 @@ class ServerRunner:
                 "message": message,
                 "timestamp": timestamp
             }
-        }))
+        })
 
 
 class _ServerLogHandler(logging.Handler):

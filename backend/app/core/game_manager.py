@@ -352,7 +352,7 @@ class GameSession:
         if player_id == "*":
             await self.room_manager.broadcast(message)
         else:
-            await self.room_manager.send_to(player_id, message)
+            self.room_manager.send_to(player_id, message)
         
         logger.debug(f"Game event '{event_type}' sent to {player_id} for game {self.game_id}")
     

@@ -571,13 +571,13 @@ class DevServer:
 
         if not player_id or not nickname:
             if self._websocket_handler:
-                await self._websocket_handler.send_error("MISSING_FIELD", "player_id and nickname are required")
+                self._websocket_handler.send_error("MISSING_FIELD", "player_id and nickname are required")
             return
 
         success = await self._server_runner.add_player(player_id, nickname)
 
         if not success and self._websocket_handler:
-            await self._websocket_handler.send_error("CREATE_RENDERER_FAILED", f"Failed to create renderer for {player_id}")
+            self._websocket_handler.send_error("CREATE_RENDERER_FAILED", f"Failed to create renderer for {player_id}")
 
     async def _handle_remove_renderer(self, payload: Dict[str, Any]) -> None:
         """处理 remove_renderer 事件"""
@@ -585,13 +585,13 @@ class DevServer:
 
         if not player_id:
             if self._websocket_handler:
-                await self._websocket_handler.send_error("MISSING_FIELD", "player_id is required")
+                self._websocket_handler.send_error("MISSING_FIELD", "player_id is required")
             return
 
         success = await self._server_runner.remove_player(player_id)
 
         if not success and self._websocket_handler:
-            await self._websocket_handler.send_error("PLAYER_NOT_FOUND", f"Player {player_id} not found")
+            self._websocket_handler.send_error("PLAYER_NOT_FOUND", f"Player {player_id} not found")
 
     async def _handle_control_renderer(self, payload: Dict[str, Any]) -> None:
         """处理 control_renderer 事件"""
@@ -601,7 +601,7 @@ class DevServer:
 
         if not player_id or not action:
             if self._websocket_handler:
-                await self._websocket_handler.send_error("MISSING_FIELD", "player_id and action are required")
+                self._websocket_handler.send_error("MISSING_FIELD", "player_id and action are required")
             return
 
         if action == "connect":
@@ -614,7 +614,7 @@ class DevServer:
             await self._server_runner.send_game_event(player_id, event_type, action_data)
         else:
             if self._websocket_handler:
-                await self._websocket_handler.send_error("INVALID_ACTION", f"Unknown action: {action}")
+                self._websocket_handler.send_error("INVALID_ACTION", f"Unknown action: {action}")
 
     async def _handle_connect_visualizer(self, payload: Dict[str, Any]) -> None:
         """处理 connect_visualizer 事件"""
@@ -624,7 +624,7 @@ class DevServer:
 
         if not player_id or not nickname:
             if self._websocket_handler:
-                await self._websocket_handler.send_error("MISSING_FIELD", "player_id and nickname are required")
+                self._websocket_handler.send_error("MISSING_FIELD", "player_id and nickname are required")
             return
 
         if mode != "player":
@@ -634,11 +634,11 @@ class DevServer:
         success = await self._server_runner.add_player(player_id, nickname)
 
         if not success and self._websocket_handler:
-            await self._websocket_handler.send_error("CONNECT_VISUALIZER_FAILED", f"Failed to connect visualizer for {player_id}")
+            self._websocket_handler.send_error("CONNECT_VISUALIZER_FAILED", f"Failed to connect visualizer for {player_id}")
             return
 
         if success and self._websocket_handler:
-            await self._websocket_handler.send_message({
+            self._websocket_handler.send_message({
                 "type": "state_sync",
                 "payload": {
                     "game_id": self._game_id,
@@ -655,7 +655,7 @@ class DevServer:
 
         if not player_id:
             if self._websocket_handler:
-                await self._websocket_handler.send_error("MISSING_FIELD", "player_id is required")
+                self._websocket_handler.send_error("MISSING_FIELD", "player_id is required")
             return
 
         if not player_id.startswith("p_"):
@@ -665,7 +665,7 @@ class DevServer:
         success = await self._server_runner.disconnect_player(player_id)
 
         if not success and self._websocket_handler:
-            await self._websocket_handler.send_error("PLAYER_NOT_FOUND", f"Player {player_id} not found")
+            self._websocket_handler.send_error("PLAYER_NOT_FOUND", f"Player {player_id} not found")
 
     async def _handle_game_event(self, payload: Dict[str, Any]) -> None:
         """处理 game_event 事件（C2S: Visualizer 发送游戏事件）"""
@@ -675,7 +675,7 @@ class DevServer:
 
         if not player_id or not event_type:
             if self._websocket_handler:
-                await self._websocket_handler.send_error("MISSING_FIELD", "player_id and event_type are required")
+                self._websocket_handler.send_error("MISSING_FIELD", "player_id and event_type are required")
             return
 
         await self._server_runner.send_game_event(player_id, event_type, event_data)
@@ -687,7 +687,7 @@ class DevServer:
 
         state = self._server_runner.get_state()
         if state is not None:
-            await self._websocket_handler.send_message({
+            self._websocket_handler.send_message({
                 "type": "state_response",
                 "payload": {
                     "game_id": self._game_id,
@@ -698,7 +698,7 @@ class DevServer:
                 }
             })
         else:
-            await self._websocket_handler.send_error("GAME_NOT_INITIALIZED", "Game not initialized")
+            self._websocket_handler.send_error("GAME_NOT_INITIALIZED", "Game not initialized")
 
     async def _handle_control_game(self, payload: Dict[str, Any]) -> None:
         """处理 control_game 事件"""
@@ -707,7 +707,7 @@ class DevServer:
 
         if not action:
             if self._websocket_handler:
-                await self._websocket_handler.send_error("MISSING_FIELD", "action is required")
+                self._websocket_handler.send_error("MISSING_FIELD", "action is required")
             return
 
         if action == "game_event":
@@ -718,7 +718,7 @@ class DevServer:
 
             if not player_id or not event_type:
                 if self._websocket_handler:
-                    await self._websocket_handler.send_error("MISSING_FIELD", "player_id and event_type are required")
+                    self._websocket_handler.send_error("MISSING_FIELD", "player_id and event_type are required")
                 return
 
             await self._server_runner.send_game_event(player_id, event_type, event_data)
@@ -730,7 +730,7 @@ class DevServer:
 
             if not event_type:
                 if self._websocket_handler:
-                    await self._websocket_handler.send_error("MISSING_FIELD", "event_type is required")
+                    self._websocket_handler.send_error("MISSING_FIELD", "event_type is required")
                 return
 
             if event_type == "start_game":
@@ -742,13 +742,13 @@ class DevServer:
             else:
                 result = await self._server_runner.send_system_event(event_type, event_data)
                 if not result.get("success", True) and self._websocket_handler:
-                    await self._websocket_handler.send_error(
+                    self._websocket_handler.send_error(
                         result.get("error_code", "SYSTEM_EVENT_FAILED"),
                         result.get("error_message", "System event failed")
                     )
         else:
             if self._websocket_handler:
-                await self._websocket_handler.send_error("INVALID_ACTION", f"Unknown action: {action}")
+                self._websocket_handler.send_error("INVALID_ACTION", f"Unknown action: {action}")
 
     async def _handle_ping(self, payload: Dict[str, Any]) -> None:
         """处理 ping 事件"""
@@ -756,7 +756,7 @@ class DevServer:
         ping_timestamp = payload.get("timestamp", 0)
 
         if self._websocket_handler:
-            await self._websocket_handler.send_message({
+            self._websocket_handler.send_message({
                 "type": "pong",
                 "payload": {
                     "ping_timestamp": ping_timestamp,
@@ -769,7 +769,7 @@ class DevServer:
         success = await self.reload()
         if success:
             if self._websocket_handler:
-                await self._websocket_handler.send_message({
+                self._websocket_handler.send_message({
                     "type": "reloaded",
                     "payload": {
                         "game_type": self._game_type
@@ -777,7 +777,7 @@ class DevServer:
                 })
         else:
             if self._websocket_handler:
-                await self._websocket_handler.send_error("RELOAD_FAILED", "Failed to reload game")
+                self._websocket_handler.send_error("RELOAD_FAILED", "Failed to reload game")
 
     async def _shutdown(self) -> None:
         """关闭时清理"""

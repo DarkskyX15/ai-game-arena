@@ -25,7 +25,8 @@ from app.utils.api_key_cache import get_api_key_cache
 from app.api.websocket.agent_handler import agent_websocket_handler
 from app.api.websocket.player_handler import player_websocket_handler
 from app.api.websocket.viewer_handler import viewer_websocket_handler
-from app.api.websocket.protocol import ErrorCode, send_error
+from app.api.websocket.protocol import ErrorCode
+from app.models import messages
 
 logger = logging.getLogger(__name__)
 
@@ -413,12 +414,16 @@ async def _send_auth_error(websocket: WebSocket, message: str) -> None:
     """
     发送认证错误并关闭连接
 
+    注意: 此时尚未创建 SendQueue，直接使用 WebSocket 发送。
+    由于连接刚建立没有任何并发发送，不存在顺序竞争问题。
+
     Args:
         websocket: WebSocket 对象
         message: 错误消息
     """
-    await send_error(websocket, ErrorCode.UNAUTHORIZED, message)
+    error_message = messages.create_error_message(code=ErrorCode.UNAUTHORIZED, message=message)
+    await websocket.send_json(error_message)
     try:
-        await websocket.close(code=1008, reason=message)  # 1008 = Policy Violation
+        await websocket.close(code=1008, reason=message)
     except Exception:
         pass

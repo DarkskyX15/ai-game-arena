@@ -7,14 +7,16 @@ WebSocket 通信公共协议工具
 - 消息解析
 
 所有消息格式定义在 app.models.messages 中。
+
+v3.0: 所有发送函数改为接受 SendQueue 而非原始 WebSocket，
+     通过 SendQueue.enqueue() 同步入队，保证消息顺序。
 """
 
 import json
 import logging
 from typing import Dict, Any, Optional, Tuple, TYPE_CHECKING
 
-from fastapi import WebSocket
-
+from app.core.send_queue import SendQueue
 from app.models import messages
 
 if TYPE_CHECKING:
@@ -26,18 +28,18 @@ logger = logging.getLogger(__name__)
 class ErrorCode:
     """WebSocket 错误码"""
 
-    GAME_NOT_FOUND = "GAME_NOT_FOUND"  # 游戏不存在
-    GAME_FULL = "GAME_FULL"  # 游戏已满
-    INVALID_MESSAGE = "INVALID_MESSAGE"  # 消息格式错误
-    UNAUTHORIZED = "UNAUTHORIZED"  # 无权操作
-    INVALID_REQUEST = "INVALID_REQUEST"  # 请求ID不存在
-    TIMEOUT = "TIMEOUT"  # 操作超时
-    CONNECTION_ERROR = "CONNECTION_ERROR"  # 连接错误
-    INTERNAL_ERROR = "INTERNAL_ERROR"  # 内部错误
+    GAME_NOT_FOUND = "GAME_NOT_FOUND"
+    GAME_FULL = "GAME_FULL"
+    INVALID_MESSAGE = "INVALID_MESSAGE"
+    UNAUTHORIZED = "UNAUTHORIZED"
+    INVALID_REQUEST = "INVALID_REQUEST"
+    TIMEOUT = "TIMEOUT"
+    CONNECTION_ERROR = "CONNECTION_ERROR"
+    INTERNAL_ERROR = "INTERNAL_ERROR"
 
 
 async def handle_common_message(
-    websocket: WebSocket,
+    send_queue: SendQueue,
     game_session: "GameSession",
     player_id: str,
     msg_type: str,
@@ -47,7 +49,7 @@ async def handle_common_message(
     处理通用消息（ping, state_request）
 
     Args:
-        websocket: WebSocket 连接
+        send_queue: 发送队列
         game_session: 游戏会话对象
         player_id: 玩家ID
         msg_type: 消息类型
@@ -57,22 +59,22 @@ async def handle_common_message(
         bool: 是否已处理（True=已处理，False=需要进一步处理）
     """
     if msg_type == "ping":
-        await handle_ping(websocket, payload)
+        await handle_ping(send_queue, payload)
         return True
 
     if msg_type == "state_request":
-        await handle_state_request(websocket, game_session, player_id)
+        await handle_state_request(send_queue, game_session, player_id)
         return True
 
     return False
 
 
-async def handle_ping(websocket: WebSocket, payload: Dict[str, Any]) -> None:
+async def handle_ping(send_queue: SendQueue, payload: Dict[str, Any]) -> None:
     """
     处理 ping 消息，返回 pong
 
     Args:
-        websocket: WebSocket 连接
+        send_queue: 发送队列
         payload: ping 消息载荷 {timestamp}
     """
     import time
@@ -85,11 +87,11 @@ async def handle_ping(websocket: WebSocket, payload: Dict[str, Any]) -> None:
             "server_timestamp": time.time()
         }
     }
-    await websocket.send_json(pong_message)
+    send_queue.enqueue(pong_message)
 
 
 async def handle_state_request(
-    websocket: WebSocket,
+    send_queue: SendQueue,
     game_session: "GameSession",
     player_id: str
 ) -> None:
@@ -97,29 +99,29 @@ async def handle_state_request(
     处理状态请求，发送全量状态
 
     Args:
-        websocket: WebSocket 连接
+        send_queue: 发送队列
         game_session: 游戏会话对象
         player_id: 玩家ID
     """
     try:
         full_message = game_session.state_sync.generate_full_message()
-        await websocket.send_json(full_message)
+        send_queue.enqueue(full_message)
     except Exception as e:
         logger.error(f"Failed to send state to {player_id}: {e}")
-        await send_error(websocket, ErrorCode.INTERNAL_ERROR, "Failed to get state")
+        send_error(send_queue, ErrorCode.INTERNAL_ERROR, "Failed to get state")
 
 
-async def send_error(websocket: WebSocket, code: str, message: str) -> None:
+def send_error(send_queue: SendQueue, code: str, message: str) -> None:
     """
-    发送错误响应
+    发送错误响应（同步，无 await）
 
     Args:
-        websocket: WebSocket 连接
+        send_queue: 发送队列
         code: 错误码
         message: 错误消息
     """
     error_message = messages.create_error_message(code=code, message=message)
-    await websocket.send_json(error_message)
+    send_queue.enqueue(error_message)
 
 
 async def parse_message(data: str) -> Optional[Tuple[str, Dict[str, Any]]]:
@@ -146,7 +148,7 @@ async def parse_message(data: str) -> Optional[Tuple[str, Dict[str, Any]]]:
 
 
 async def handle_game_event(
-    websocket: WebSocket,
+    send_queue: SendQueue,
     game_session: "GameSession",
     player_id: str,
     payload: Dict[str, Any]
@@ -157,7 +159,7 @@ async def handle_game_event(
     将 game_event 转发给 Game 处理。
 
     Args:
-        websocket: WebSocket 连接
+        send_queue: 发送队列
         game_session: 游戏会话
         player_id: 玩家ID
         payload: 消息载荷 {event_type, data}
@@ -166,40 +168,34 @@ async def handle_game_event(
     data = payload.get("data", {})
 
     if not event_type:
-        await send_error(
-            websocket,
+        send_error(
+            send_queue,
             ErrorCode.INVALID_MESSAGE,
             "Missing event_type in game_event"
         )
         return
 
     try:
-        # 转发给 GameSession，由 Game 处理
         await game_session.handle_game_event(player_id, event_type, data)
         logger.debug(f"Game event '{event_type}' handled for {player_id}")
     except Exception as e:
         logger.error(f"Error handling game event '{event_type}' from {player_id}: {e}")
-        await send_error(
-            websocket,
+        send_error(
+            send_queue,
             ErrorCode.INTERNAL_ERROR,
             f"Failed to process game event: {str(e)}"
         )
 
 
-async def safe_send(websocket: WebSocket, message: Dict[str, Any]) -> bool:
+def safe_send(send_queue: SendQueue, message: Dict[str, Any]) -> bool:
     """
-    安全发送消息（捕获异常）
+    安全发送消息（同步，无 await）
 
     Args:
-        websocket: WebSocket 连接
+        send_queue: 发送队列
         message: 消息字典
 
     Returns:
-        bool: 是否发送成功
+        bool: 是否入队成功
     """
-    try:
-        await websocket.send_json(message)
-        return True
-    except Exception as e:
-        logger.error(f"Failed to send message: {e}")
-        return False
+    return send_queue.enqueue(message)
