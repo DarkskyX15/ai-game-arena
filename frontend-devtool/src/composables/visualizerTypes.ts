@@ -6,6 +6,7 @@ export interface VisualizerContext {
   getState: () => { state: any; version: number }
   sendGameEvent: (eventType: string, data: any) => Promise<void>
   getBlob: (filename: string) => Promise<string | null>
+  getVID: () => number
 }
 
 export interface VisualizerObject {

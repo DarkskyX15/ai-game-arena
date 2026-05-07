@@ -3,6 +3,14 @@ import type { VisualizerObject, VisualizerContext } from './visualizerTypes'
 import { FILES_URL } from '@/config/api'
 import { useWebSocketStore } from '@/stores/websocket'
 
+// ========== 模块级单例：ID 递增计数器 ==========
+let _vidCounter = 0
+
+function nextVid(): number {
+  _vidCounter += 1
+  return _vidCounter
+}
+
 // ========== 模块级单例：共享 JS 加载状态 ==========
 let _scriptPromise: Promise<void> | null = null
 let _scriptElement: HTMLScriptElement | null = null
@@ -142,5 +150,5 @@ export function useVisualizerBridge() {
     error.value = null
   }
 
-  return { status, error, load, getInstance, cleanup }
+  return { status, error, load, getInstance, cleanup, nextVid }
 }

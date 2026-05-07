@@ -350,6 +350,14 @@ export interface VisualizerContext {
    * @returns Promise<Blob URL>，如果文件不存在则返回 null
    */
   getBlob: (filename: string) => Promise<string | null>
+
+  /**
+   * 获取当前 Visualizer 实例的唯一 ID
+   *
+   * 由前端平台分配的正整数，每个 Visualizer 实例唯一。
+   * 游戏模块可用此 ID 隔离 window 事件、DOM 节点等。
+   */
+  getVID: () => number
 }
 
 /**

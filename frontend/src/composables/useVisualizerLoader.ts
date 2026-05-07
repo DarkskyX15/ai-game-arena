@@ -5,6 +5,13 @@ import type { VisualizerInstance, VisualizerContext, VisualizerFile } from '@/ty
 
 export type VisualizerLoadStatus = 'idle' | 'checking' | 'downloading' | 'loading' | 'ready' | 'error'
 
+let _vidCounter = 0
+
+function nextVid(): number {
+  _vidCounter += 1
+  return _vidCounter
+}
+
 /**
  * VisualizerLoader - Visualizer 加载器
  * 
@@ -416,6 +423,7 @@ export function useVisualizerLoader() {
     updateState,
     cleanup,
     reload,
-    getBlob
+    getBlob,
+    nextVid
   }
 }

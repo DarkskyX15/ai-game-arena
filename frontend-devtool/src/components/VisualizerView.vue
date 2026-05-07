@@ -90,13 +90,14 @@ const props = defineProps<{
 
 const visualizerStore = useVisualizerTabsStore()
 const wsStore = useWebSocketStore()
-const { status: bridgeStatus, error: bridgeError, load, cleanup: cleanupBridge } = useVisualizerBridge()
+const { status: bridgeStatus, error: bridgeError, load, cleanup: cleanupBridge, nextVid } = useVisualizerBridge()
 
 const containerRef = ref<HTMLDivElement | null>(null)
 
 const instanceData = computed(() => visualizerStore.getInstance(props.instanceId))
 
 const isDisconnected = ref(false)
+const vid = ref(0)
 
 function handleDisconnect() {
   const inst = instanceData.value
@@ -130,10 +131,12 @@ const visualizerContext = computed<VisualizerContext>(() => ({
     const blob = await resp.blob()
     return URL.createObjectURL(blob)
   },
+  getVID: () => vid.value,
 }))
 
 async function loadVisualizer() {
   if (!containerRef.value) return
+  vid.value = nextVid()
   visualizerStore.unregisterVisualizerObject(props.instanceId)
   cleanupBridge()
   const obj = await load(containerRef.value, visualizerContext.value)

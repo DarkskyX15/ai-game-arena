@@ -102,7 +102,8 @@ const {
   callbacks: visualizerCallbacks,
   loadVisualizer,
   cleanup: cleanupVisualizer,
-  reload
+  reload,
+  nextVid
 } = visualizerLoader
 
 // 监听 Visualizer 加载状态变化，更新加载文本
@@ -156,6 +157,7 @@ async function load() {
 
     // 2. 创建 VisualizerContext
     // 注意：sendGameEvent 使用 gameClientCore 的方法
+    const vid = nextVid()
     const context: VisualizerContext = {
       gameId: props.gameId,
       gameType: props.gameType,
@@ -168,7 +170,8 @@ async function load() {
       sendGameEvent: async (eventType: string, data: any) => {
         await gameClientCore.sendGameEvent(eventType, data)
       },
-      getBlob: visualizerLoader.getBlob
+      getBlob: visualizerLoader.getBlob,
+      getVID: () => vid
     }
 
     // 3. 加载 Visualizer
@@ -231,6 +234,7 @@ async function handleReload() {
   gameClientCore.disconnect()
 
   // 创建 Context
+  const vid = nextVid()
   const context: VisualizerContext = {
     gameId: props.gameId,
     gameType: props.gameType,
@@ -243,7 +247,8 @@ async function handleReload() {
     sendGameEvent: async (eventType: string, data: any) => {
       await gameClientCore.sendGameEvent(eventType, data)
     },
-    getBlob: visualizerLoader.getBlob
+    getBlob: visualizerLoader.getBlob,
+    getVID: () => vid
   }
 
   // 强制重新加载
