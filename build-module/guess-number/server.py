@@ -381,6 +381,7 @@ class GuessNumberGame(GameInterface):
             self.state.players.append(Player(id=player_id, nickname=nickname))
         
         logger.info("Player %s (%s) joined", player_id, nickname)
+        await self.notify_state_changed(True)
         return {"success": True, "message": f"Player {nickname} added"}
 
     async def _handle_player_disconnect(self, data: Dict[str, Any]) -> Dict[str, Any]:

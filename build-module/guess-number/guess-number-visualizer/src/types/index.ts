@@ -59,6 +59,13 @@ export interface VisualizerContext {
    * @returns Promise<Blob URL 字符串>，文件不存在时返回 null
    */
   getBlob: (filename: string) => Promise<string | null>
+
+  /**
+   * 获取当前 Visualizer 实例的唯一 ID
+   *
+   * 由前端平台分配的正整数，每个 Visualizer 实例唯一。
+   */
+  getVID: () => number
 }
 
 /**
