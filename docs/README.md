@@ -19,16 +19,19 @@ docs/
 │   ├── cli/                   #    aiga CLI 命令大全
 │   └── examples/              #    猜数字完整开发拆解
 │
-├── platform/                  # 🔧 AIGA 平台开发文档（建设中）
-├── deploy/                    # 🚀 部署运维文档（建设中）
-│
-├── backend/                   # 后端文档（待迁移到 platform/）
-├── client/                    # Python 客户端文档（待迁移到 platform/）
-├── bricks/                    # aiga-bricks 文档（待迁移到 platform/）
-├── frontend/                  # 前端文档（待迁移到 platform/）
-├── shared/                    # 共享规范文档
-├── scripts/                   # 脚本/CLI 文档
-├── devtool/                   # DevTool 设计文档
+├── platform/                  # 🔧 AIGA 平台开发文档
+│   ├── README.md              #    概览 + 学习路径
+│   ├── architecture.md        #    系统架构与数据流
+│   ├── getting-started.md     #    开发环境搭建
+│   ├── backend/               #    后端子系统
+│   ├── frontend/              #    前端子系统
+│   ├── client/                #    Python AI 客户端
+│   ├── bricks/                #    aiga-bricks 接口契约
+│   ├── game-maker/            #    游戏生成工具
+│   ├── devtool/               #    开发调试工具
+│   ├── shared/                #    共享规范
+│   └── scripts/               #    管理脚本
+├── deploy/                    # 🚀 部署运维文档
 └── README.md                  # 本文档
 ```
 
@@ -52,22 +55,29 @@ docs/
 
 ### 🔧 AIGA 平台开发
 
-**以下文档待迁移到 `platform/`**：
-
 | 模块 | 入口 |
 |------|------|
-| 后端 | [backend/README.md](backend/README.md) |
-| 前端 | [frontend/README.md](frontend/README.md) |
-| Python 客户端 | [client/README.md](client/README.md) |
-| aiga-bricks | [bricks/README.md](bricks/README.md) |
-| DevTool | [devtool/README.md](devtool/README.md) |
+| 概览 | [platform/README.md](platform/README.md) |
+| 架构设计 | [platform/architecture.md](platform/architecture.md) |
+| 开发环境 | [platform/getting-started.md](platform/getting-started.md) |
+| 后端 | [platform/backend/README.md](platform/backend/README.md) |
+| 前端 | [platform/frontend/README.md](platform/frontend/README.md) |
+| Python 客户端 | [platform/client/README.md](platform/client/README.md) |
+| aiga-bricks | [platform/bricks/README.md](platform/bricks/README.md) |
+| Game-Maker | [platform/game-maker/README.md](platform/game-maker/README.md) |
+| DevTool | [platform/devtool/README.md](platform/devtool/README.md) |
 
 ### 🚀 部署运维
 
 | 文档 | 说明 |
 |------|------|
-| [scripts/README.md](scripts/README.md) | 管理脚本总览 |
-| [scripts/create-first-admin.md](scripts/create-first-admin.md) | 创建首个管理员 |
+| [deploy/README.md](deploy/README.md) | 部署概览与流程 |
+| [deploy/installation.md](deploy/installation.md) | 系统安装 |
+| [deploy/configuration.md](deploy/configuration.md) | 配置参考 |
+| [deploy/backend-deploy.md](deploy/backend-deploy.md) | 后端部署 |
+| [deploy/frontend-deploy.md](deploy/frontend-deploy.md) | 前端部署 |
+| [deploy/game-management.md](deploy/game-management.md) | 游戏与用户管理 |
+| [deploy/troubleshooting.md](deploy/troubleshooting.md) | 问题排查 |
 
 ---
 
