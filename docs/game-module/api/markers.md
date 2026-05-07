@@ -22,26 +22,29 @@ Marker 系统提供一组声明式函数，在游戏模块顶层调用即可注�
 
 ## 使用位置
 
-| 注册函数 | 调用位置 | 用途 |
-|----------|----------|------|
-| `mark_event_descriptor` | `server.py`（顶层） | 定义 S2C 事件的副标题提取规则 |
-| `mark_server_descriptor` | `server.py`（顶层） | 定义服务端 GameState 的速查字段 |
-| `mark_game_actions` | `server.py`（顶层） | 定义 DevTool 可模拟的服务端游戏事件 |
-| `mark_renderer_descriptor` | `renderer/renderer.py`（顶层） | 定义 Renderer 过滤视图的速查字段 |
-| `mark_client_actions` | `renderer/renderer.py`（顶层） | 定义 DevTool 可模拟的客户端动作 |
-| `mark_visualizer_descriptor` | visualizer 入口 | 定义 Visualizer 状态的速查字段 |
+| 注册函数 | 推荐调用位置 | 用途 |
+|----------|-------------|------|
+| `mark_event_descriptor` | `__init__.py`（顶层） | 定义 S2C 事件的副标题提取规则 |
+| `mark_server_descriptor` | `__init__.py`（顶层） | 定义服务端 GameState 的速查字段 |
+| `mark_game_actions` | `__init__.py`（顶层） | 定义 DevTool 可模拟的服务端游戏事件 |
+| `mark_renderer_descriptor` | `__init__.py`（顶层） | 定义 Renderer 过滤视图的速查字段 |
+| `mark_client_actions` | `__init__.py`（顶层） | 定义 DevTool 可模拟的客户端动作 |
+| `mark_visualizer_descriptor` | `__init__.py`（顶层） | 定义 Visualizer 状态的速查字段 |
 
-> **为何在游戏端文件顶层注册？** 游戏模块被 `aiga run` 导入时，`mark_xxx()` 在模块顶层自动执行，无需额外的初始化步骤。
+> **推荐在 `{game_module}/__init__.py` 顶层统一注册所有标记**，方便集中管理。当然也可以在 `server.py` 和 `renderer/renderer.py` 顶层分别注册，游戏模块被 `aiga run` 导入时，`mark_xxx()` 在模块顶层自动执行，无需额外的初始化步骤。
 
 ## 完整示例
 
-### server.py
+### \_\_init\_\_.py（推荐：统一注册）
 
 ```python
 from aiga_bricks.utils.markers import (
     mark_event_descriptor,
     mark_server_descriptor,
     mark_game_actions,
+    mark_renderer_descriptor,
+    mark_client_actions,
+    mark_visualizer_descriptor,
 )
 
 # 事件副标题：匹配字典键的事件会从消息包体中取出对应列表中以 "$" 开头的字段值，
@@ -65,15 +68,6 @@ mark_game_actions({
     "guess_result":  {"player_id": "player_1", "guess": 50, "result": "too_low"},
     "game_ended":    {"winner": "player_1"},
 })
-```
-
-### renderer/renderer.py
-
-```python
-from aiga_bricks.utils.markers import (
-    mark_renderer_descriptor,
-    mark_client_actions,
-)
 
 # 渲染器视图速查：(state_key, display_label)
 mark_renderer_descriptor([
@@ -87,6 +81,12 @@ mark_client_actions({
     "guess": ("game",   {"guess_number": 50}),
     "ready": ("system", {}),
 })
+
+# Visualizer 状态速查：(state_key, display_label)
+mark_visualizer_descriptor([
+    ("current_view", "当前视图"),
+    ("animations",   "动画列表"),
+])
 ```
 
 ### event_descriptor 字段提取规则
