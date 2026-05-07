@@ -89,26 +89,25 @@ class EventBus:
     async def emit(self, event_type: str, data: Dict[str, Any]) -> None:
         """
         触发事件，异步调用所有匹配的监听器
-        
+
+        使用 create_task 启动回调，不等待完成即返回，
+        避免长回调（如 LLM 调用）阻塞 message_loop 中的 pong 处理。
+
         Args:
             event_type: 事件类型
             data: 事件数据
         """
         listeners = self._listeners.get(event_type, [])
-        
+
         if not listeners:
             logger.debug(f"No listeners for event {event_type}")
             return
-        
+
         logger.debug(f"Emitting event {event_type} to {len(listeners)} listeners")
-        
-        # 并发执行所有监听器，单个异常不影响其他
-        tasks = []
+
+        # 后台并发执行所有监听器，不阻塞调用方
         for listener in listeners:
-            task = self._run_listener(listener, data)
-            tasks.append(task)
-        
-        await asyncio.gather(*tasks, return_exceptions=True)
+            asyncio.create_task(self._run_listener(listener, data))
     
     async def _run_listener(
         self,
