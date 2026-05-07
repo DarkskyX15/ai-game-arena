@@ -107,6 +107,7 @@ export interface ChatMessage {
   senderName: string
   text: string
   timestamp: number
+  type?: 'chat' | 'round' | 'item' | 'shot' | 'llm'
 }
 
 /**
@@ -120,6 +121,7 @@ export interface VisualizerContext {
   getState: () => { state: any; version: number }
   sendGameEvent: (eventType: string, data: any) => Promise<void>
   getBlob: (filename: string) => Promise<string | null>
+  getVID: () => number
 }
 
 /**

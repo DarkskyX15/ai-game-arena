@@ -104,7 +104,7 @@ import TurnHistory from './components/TurnHistory.vue'
 import ChatPanel from './components/ChatPanel.vue'
 
 const props = defineProps<{
-  instanceId: string
+  instanceId: number
   gameType: string
   mode: 'player' | 'viewer'
   playerId: string | null
@@ -122,8 +122,8 @@ const isItemsHidden = computed(() => {
 const showShellPicker = computed(() => {
   if (!gameState.value || props.mode !== 'player') return false
   const ss = gameState.value.shell_selection
-  if (!ss || ss.phase === 'done' || ss.phase === 'waiting') return false
   const myId = props.playerId
+  if (!myId || !ss || ss.phase === 'done' || ss.phase === 'waiting') return false
   if (ss.phase === 'first_selecting' && ss.first_selector !== myId) return false
   if (ss.phase === 'second_selecting' && ss.second_selector !== myId) return false
   return true
@@ -132,17 +132,19 @@ const showShellPicker = computed(() => {
 const isWaitingForShellSelection = computed(() => {
   if (!gameState.value || gameState.value.phase !== 'shell_selection') return false
   const ss = gameState.value.shell_selection
-  if (!ss || ss.phase === 'done') return false
-  return !showShellPicker.value
+  const myId = props.playerId
+  if (!myId || !ss || ss.phase === 'done' || ss.phase === 'waiting') return false
+  if (ss.phase === 'first_selecting' && ss.first_selector === myId) return false
+  if (ss.phase === 'second_selecting' && ss.second_selector === myId) return false
+  return true
 })
 
 const shellSelectionWaitMessage = computed(() => {
   const ss = gameState.value?.shell_selection
   if (!ss) return ''
-  const fName = getPlayerName(ss.first_selector)
-  const sName = getPlayerName(ss.second_selector)
-  if (ss.phase === 'first_selecting') return `${fName} 正在选择弹药...`
-  return `${sName} 正在选择弹药...`
+  if (ss.phase === 'first_selecting') return `${getPlayerName(ss.first_selector)} 正在选择弹药...`
+  if (ss.phase === 'second_selecting') return `${getPlayerName(ss.second_selector)} 正在选择弹药...`
+  return '弹药选择进行中...'
 })
 
 function getPlayerName(pid: string): string {
@@ -215,6 +217,14 @@ const onGameEvent = (e: Event) => {
         effectMessage: data.effect?.message || '',
       })
     }
+    const pName = gameState.value?.players.find(p => p.id === data.player_id)?.nickname || data.player_id
+    chatMessages.value.push({
+      senderId: data.player_id,
+      senderName: pName,
+      text: `${pName}: ${ITEM_EMOJI[data.item] || '❓'}${ITEM_NAMES[data.item] || data.item} → ${data.effect?.message || ''}`,
+      timestamp: 0,
+      type: 'item',
+    })
   } else if (eventType === 'shot_result') {
     const actorId = data.shooter_id
     if (actorId === gameState.value?.current_turn) {
@@ -226,11 +236,36 @@ const onGameEvent = (e: Event) => {
         damage: data.damage,
       })
     }
+    const pName = gameState.value?.players.find(p => p.id === data.shooter_id)?.nickname || data.shooter_id
+    const shellEmoji = data.shell_type === 'live' ? '🔴' : '⚪️'
+    const shellName = data.shell_type === 'live' ? '实弹' : '空包弹'
+    chatMessages.value.push({
+      senderId: data.shooter_id,
+      senderName: pName,
+      text: `${pName}: 🔫 射击${data.target === 'self' ? '自己' : '对手'} → ${shellEmoji}${shellName}${data.damage ? ` (${data.damage}伤)` : ''}`,
+      timestamp: 0,
+      type: 'shot',
+    })
+  } else if (eventType === 'sub_round_started') {
+    chatMessages.value.push({
+      senderId: '',
+      senderName: '',
+      text: `第${data.round_number}轮 · 第${data.sub_round_number}子轮次  |  弹药 ${data.total_shells} 发`,
+      timestamp: 0,
+      type: 'round',
+    })
   } else if (eventType === 'chat_broadcast') {
     chatMessages.value.push({
       senderId: data.sender_id,
       senderName: data.sender_name,
       text: data.text,
+      timestamp: data.timestamp,
+    })
+  } else if (eventType === 'llm_output') {
+    chatMessages.value.push({
+      senderId: data.sender_id,
+      senderName: '💭 ' + data.sender_name,
+      text: data.reasoning + (data.action ? ' → ' + data.action : ''),
       timestamp: data.timestamp,
     })
   }

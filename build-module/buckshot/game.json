@@ -3,7 +3,7 @@
   "name": "恶魔轮盘 / Buckshot Roulette",
   "description": "PVP双人霰弹枪策略博弈。玩家共同选择弹膛中实弹与空包弹的配比（后手先选、先手后选），抽道具时隐藏信息、装填后公开，通过射击自己或对手在子轮次间轮换先手/后手角色，直到一方HP归零扣减机会次数。",
   "module": "buckshot",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "extra": {
     "author": "Darksky",
     "license": "All Rights Reserved",
@@ -40,14 +40,14 @@
           "type": "int",
           "name": "生命值下限",
           "description": "每轮生命值随机范围的下限。",
-          "default": 4,
+          "default": 3,
           "extras": { "type": "slider", "min": 1, "max": 10, "step": 1 }
         },
         "hp_max": {
           "type": "int",
           "name": "生命值上限",
           "description": "每轮生命值随机范围的上限。",
-          "default": 6,
+          "default": 5,
           "extras": { "type": "slider", "min": 2, "max": 10, "step": 1 }
         }
       }
@@ -61,34 +61,36 @@
           "type": "int",
           "name": "half_shells 下限 (minN)",
           "description": "每位玩家选择弹药数的最小值。总弹药 = 2 × half_shells。",
-          "default": 1,
+          "default": 2,
           "extras": { "type": "slider", "min": 1, "max": 4, "step": 1 }
         },
         "half_max_shells": {
           "type": "int",
           "name": "half_shells 上限 (maxN)",
           "description": "每位玩家选择弹药数的最大值。",
-          "default": 3,
+          "default": 4,
           "extras": { "type": "slider", "min": 1, "max": 5, "step": 1 }
         },
         "live_constraints": {
           "type": "json",
           "name": "实弹约束",
-          "description": "按每位玩家的选择数 half_shells（键: 1/2/3）映射该玩家实弹数量 [min, max] 约束。对每位玩家独立校验。",
+          "description": "按每位玩家的选择数 half_shells（键: 1/2/3/4）映射该玩家实弹数量 [min, max] 约束。对每位玩家独立校验。",
           "default": {
             "1": [0, 1],
             "2": [0, 2],
-            "3": [1, 2]
+            "3": [0, 3],
+            "4": [1, 4]
           }
         },
         "blank_constraints": {
           "type": "json",
           "name": "空包弹约束",
-          "description": "按每位玩家的选择数 half_shells（键: 1/2/3）映射该玩家空包弹数量 [min, max] 约束。对每位玩家独立校验。",
+          "description": "按每位玩家的选择数 half_shells（键: 1/2/3/4）映射该玩家空包弹数量 [min, max] 约束。对每位玩家独立校验。",
           "default": {
             "1": [0, 1],
             "2": [0, 2],
-            "3": [1, 2]
+            "3": [0, 3],
+            "4": [1, 4]
           }
         }
       }
@@ -102,7 +104,7 @@
           "type": "int",
           "name": "每次装填道具数",
           "description": "每次弹药装填时每位玩家获得的道具数量。",
-          "default": 2,
+          "default": 3,
           "extras": { "type": "slider", "min": 0, "max": 5, "step": 1 }
         },
         "max_items": {

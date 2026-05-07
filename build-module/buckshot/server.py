@@ -10,9 +10,47 @@ from typing import Dict, Any, List, Optional
 
 from aiga_bricks import GameInterface
 from aiga_bricks.utils import relog
+from aiga_bricks.utils.markers import (
+    mark_event_descriptor,
+    mark_server_descriptor,
+    mark_game_actions,
+)
 
 from .state import GameConfig, Player, Chamber, ShellSelection, RoundInfo, GameState
 from .items import draw_items, apply_item_effect, get_emoji, get_name, get_item_pool
+
+
+# ========== 调试标记注册 ==========
+
+mark_event_descriptor({
+    "sub_round_started":        ["Round", "$round_number", "Sub-round", "$sub_round_number", "Shells", "$total_shells"],
+    "shell_selection_required":  ["Half:", "$half_shells", "First:", "$is_first_selector"],
+    "shells_loaded":             ["Shells loaded"],
+    "shot_result":              ["$shooter_id", "→", "$target", "$shell_type", "dmg:$damage"],
+    "item_used":                ["$player_id", "used", "$item"],
+    "sub_round_result":         ["Loser:", "$loser_id", "Winner:", "$winner_id"],
+    "round_ended":              ["Round", "$round_number", "Loser:", "$loser_id"],
+    "game_ended":               ["Winner:", "$winner_id", "Reason:", "$reason"],
+    "chat_broadcast":           ["$sender_name", ":", "$text"],
+})
+
+mark_server_descriptor([
+    ("status",           "游戏状态"),
+    ("phase",            "当前阶段"),
+    ("current_turn",     "当前回合玩家"),
+    ("turn_phase",       "回合阶段"),
+    ("winner",           "获胜者"),
+    ("game_over_reason", "结束原因"),
+])
+
+mark_game_actions({
+    "sub_round_started": {"round_number": 1, "sub_round_number": 1, "half_shells": 2, "total_shells": 4},
+    "shot_result":       {"shooter_id": "p_xxx", "target": "opponent", "shell_type": "live", "damage": 1, "shooter_hp": 5, "target_hp": 4},
+    "item_used":         {"player_id": "p_xxx", "item": "magnifier", "effect": {"type": "reveal_shell", "message": "当前膛内是实弹"}},
+    "sub_round_result":  {"loser_id": "p_xxx", "winner_id": "p_yyy", "match_hp": False},
+    "round_ended":       {"round_number": 1, "loser_id": "p_xxx", "loser_hp": 0},
+    "game_ended":        {"winner_id": "p_xxx", "reason": "chances_depleted"},
+})
 
 logger = relog(logging.getLogger(__name__), "buckshot-server")
 
@@ -56,6 +94,8 @@ class BuckshotGame(GameInterface):
             await self._handle_shoot(player_id, data)
         elif event_type == "chat_message":
             await self._handle_chat_message(player_id, data)
+        elif event_type == "llm_output":
+            await self._handle_llm_output(player_id, data)
 
     async def on_system_event(self, event_type: str, data: Dict[str, Any]) -> Dict[str, Any]:
         handlers = {
@@ -96,6 +136,7 @@ class BuckshotGame(GameInterface):
         if self.state:
             self.state.players.append(player)
         logger.info("Player %s (%s) joined as %s", player_id, nickname, role)
+        await self.notify_state_changed(True)
         return {"success": True, "message": f"Player {nickname} joined as {role}"}
 
     async def _handle_start_game(self, data: Dict[str, Any]) -> Dict[str, Any]:
@@ -277,12 +318,11 @@ class BuckshotGame(GameInterface):
 
         # 回合切换逻辑
         extra_turn = (shell == "blank" and is_target_self)
+        if extra_turn:
+            self.state.turn_phase = "item_phase"
 
         logger.info("Shoot: %s → %s, shell=%s, damage=%d, extra_turn=%s",
                      player_id, target, shell, damage, extra_turn)
-
-        # 状态同步（先于事件）
-        await self.notify_state_changed(True)
 
         # 发送射击结果
         await self._emit_shot_result(player_id, target, shell, damage, player.hp,
@@ -304,9 +344,8 @@ class BuckshotGame(GameInterface):
         # 回合切换
         if not extra_turn:
             await self._switch_turn()
-        # extra_turn: 同一玩家继续，回到道具阶段
         else:
-            self.state.turn_phase = "item_phase"
+            # extra_turn: 同一玩家继续，回合阶段已重置，通知一次
             await self.notify_state_changed(True)
 
     async def _handle_chat_message(self, player_id: str, data: Dict[str, Any]) -> None:
@@ -316,6 +355,23 @@ class BuckshotGame(GameInterface):
         sender = self.state.get_player(player_id) if self.state else None
         sender_name = sender.nickname if sender else player_id
         await self._emit_chat_broadcast(player_id, sender_name, text, int(time.time()))
+
+    async def _handle_llm_output(self, player_id: str, data: Dict[str, Any]) -> None:
+        reasoning = (data.get("reasoning") or "").strip()
+        action = data.get("action", "")
+        if not reasoning:
+            return
+        sender = self.state.get_player(player_id) if self.state else None
+        sender_name = data.get("sender_name") or (sender.nickname if sender else player_id)
+        for p in self.players:
+            await self.emit_game_event(p.id, "llm_output", {
+                "sender_id": player_id,
+                "sender_name": sender_name,
+                "reasoning": reasoning,
+                "action": action,
+                "item": data.get("item", ""),
+                "target": data.get("target", ""),
+            })
 
     # ==================== 轮次/子轮次管理 ====================
 
@@ -471,7 +527,6 @@ class BuckshotGame(GameInterface):
 
         logger.info("Sub-round ended, loser=%s, winner=%s", loser_id, winner_id)
 
-        await self.notify_state_changed(True)
         for p in self.players:
             await self.emit_game_event(p.id, "sub_round_result", {
                 "loser_id": loser_id,

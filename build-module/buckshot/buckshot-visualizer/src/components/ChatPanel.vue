@@ -1,15 +1,19 @@
 <template>
   <div class="chat-panel">
     <div class="chat-header">
-      <span>💬 聊天</span>
+      <span>📋 事件记录</span>
     </div>
     <div class="chat-messages" ref="msgContainer">
-      <div v-if="messages.length === 0" class="chat-empty">暂无消息</div>
-      <div v-for="(m, idx) in messages" :key="idx" class="chat-msg"
-        :class="{ 'is-me': m.senderId === playerId }">
-        <span class="msg-sender">{{ m.senderName }}</span>
-        <span class="msg-text">{{ m.text }}</span>
-      </div>
+      <div v-if="messages.length === 0" class="chat-empty">暂无事件</div>
+      <template v-for="(m, idx) in messages" :key="idx">
+        <div v-if="m.type === 'round'" class="chat-card-round">{{ m.text }}</div>
+        <div v-else-if="m.type === 'item'" class="chat-card-item">{{ m.text }}</div>
+        <div v-else-if="m.type === 'shot'" class="chat-card-shot">{{ m.text }}</div>
+        <div v-else class="chat-msg" :class="{ 'is-me': m.senderId === playerId }">
+          <span class="msg-sender">{{ m.senderName }}</span>
+          <span class="msg-text">{{ m.text }}</span>
+        </div>
+      </template>
     </div>
     <div class="chat-input" v-if="mode === 'player'">
       <input
@@ -115,6 +119,37 @@ function send() {
 .msg-text {
   color: #ddd;
   word-break: break-word;
+}
+
+/* ---- 事件卡片 ---- */
+.chat-card-round {
+  text-align: center;
+  background: rgba(59, 130, 246, 0.08);
+  border-radius: 8px;
+  padding: 4px 10px;
+  margin: 2px 0;
+  font-size: 0.75em;
+  color: #93c5fd;
+}
+
+.chat-card-item {
+  background: rgba(255, 255, 255, 0.02);
+  border-left: 2px solid #a78bfa;
+  border-radius: 0 4px 4px 0;
+  padding: 2px 8px;
+  margin: 1px 0;
+  font-size: 0.78em;
+  color: #ccc;
+}
+
+.chat-card-shot {
+  background: rgba(255, 255, 255, 0.02);
+  border-left: 2px solid #f87171;
+  border-radius: 0 4px 4px 0;
+  padding: 2px 8px;
+  margin: 1px 0;
+  font-size: 0.78em;
+  color: #ccc;
 }
 
 .chat-input {

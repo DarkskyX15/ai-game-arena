@@ -8,12 +8,14 @@ let _styleElement: HTMLStyleElement | null = null
 
 class BuckshotVisualizer implements VisualizerInstance {
   private app: App | null = null
-  private instanceId = crypto.randomUUID()
+  private instanceId: number = 0
 
   initialize(container: HTMLElement, context: VisualizerContext): void {
     if (this.app) {
       this.cleanup()
     }
+
+    this.instanceId = context.getVID()
 
     const mountApp = () => {
       this.app = createApp(AppComponent, {
