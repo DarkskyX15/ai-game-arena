@@ -144,6 +144,41 @@
 
           <el-empty v-else description="暂无 API Key" />
         </el-card>
+
+        <!-- 缓存管理 -->
+        <el-card class="cache-card" shadow="hover">
+          <template #header>
+            <div class="card-header">
+              <span>视觉渲染器缓存</span>
+            </div>
+          </template>
+
+          <el-empty v-if="cacheStats.entryCount === 0" description="暂无缓存数据" />
+
+          <template v-else>
+            <div class="cache-info">
+              <p>已缓存 {{ cacheStats.entryCount }} 个游戏的渲染器</p>
+              <div
+                v-for="entry in cacheStats.entries"
+                :key="entry.gameType"
+                class="cache-entry"
+              >
+                <span class="cache-game-type">{{ entry.gameType }}</span>
+                <span class="cache-version">v{{ entry.version }}</span>
+                <span class="cache-time">{{ formatDate(entry.cachedAt) }}</span>
+              </div>
+            </div>
+
+            <el-button
+              type="danger"
+              :loading="clearingCache"
+              style="margin-top: 16px"
+              @click="handleClearCache"
+            >
+              清除所有缓存
+            </el-button>
+          </template>
+        </el-card>
       </el-col>
     </el-row>
 
@@ -193,6 +228,7 @@ import { ref, reactive, computed, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import type { FormInstance, FormRules } from 'element-plus'
 import { useAuthStore } from '@/stores/auth'
+import { visualizerCache } from '@/utils/visualizerCache'
 
 const authStore = useAuthStore()
 const profileFormRef = ref<FormInstance>()
@@ -204,6 +240,13 @@ const loadingKeys = ref(false)
 const showCreateDialog = ref(false)
 const showNewKeyDialog = ref(false)
 const newApiKey = ref('')
+
+// 缓存统计
+const cacheStats = reactive<{
+  entryCount: number
+  entries: Array<{ gameType: string; version: string; cachedAt: number }>
+}>({ entryCount: 0, entries: [] })
+const clearingCache = ref(false)
 
 // 角色显示
 const roleType = computed(() => {
@@ -383,10 +426,41 @@ const copyApiKey = async () => {
 }
 
 // 格式化日期
-const formatDate = (dateStr?: string) => {
+const formatDate = (dateStr?: string | number) => {
   if (!dateStr) return '-'
   const date = new Date(dateStr)
   return date.toLocaleString('zh-CN')
+}
+
+// 获取缓存统计
+async function fetchCacheStats() {
+  const stats = await visualizerCache.getStats()
+  cacheStats.entryCount = stats.entryCount
+  cacheStats.entries = stats.entries
+}
+
+// 清除所有缓存
+async function handleClearCache() {
+  try {
+    await ElMessageBox.confirm(
+      '确定要清除所有游戏渲染器的本地缓存吗？清除后再次进入游戏房间时需要重新下载，但不会影响游戏数据。',
+      '确认清除缓存',
+      {
+        confirmButtonText: '确定清除',
+        cancelButtonText: '取消',
+        type: 'warning',
+      }
+    )
+  } catch {
+    return
+  }
+
+  clearingCache.value = true
+  await visualizerCache.clearAll()
+  clearingCache.value = false
+  cacheStats.entryCount = 0
+  cacheStats.entries = []
+  ElMessage.success('缓存已清除')
 }
 
 // 页面加载时获取数据
@@ -401,6 +475,9 @@ onMounted(async () => {
   loadingKeys.value = true
   await authStore.fetchApiKeys()
   loadingKeys.value = false
+
+  // 获取缓存统计
+  fetchCacheStats()
 })
 </script>
 
@@ -413,7 +490,8 @@ onMounted(async () => {
 
 .profile-card,
 .password-card,
-.apikey-card {
+.apikey-card,
+.cache-card {
   margin-bottom: 20px;
 }
 
@@ -431,5 +509,27 @@ onMounted(async () => {
 
 :deep(.el-card__header) {
   font-weight: 600;
+}
+
+.cache-info {
+  margin-bottom: 8px;
+
+  p {
+    margin: 0 0 8px;
+    color: #606266;
+  }
+}
+
+.cache-entry {
+  display: flex;
+  gap: 12px;
+  padding: 4px 0;
+  font-size: 0.85em;
+  color: #909399;
+
+  .cache-game-type {
+    font-weight: 500;
+    color: #303133;
+  }
 }
 </style>

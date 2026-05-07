@@ -332,6 +332,50 @@ class VisualizerCache {
       }
     })
   }
+
+  /**
+   * 获取缓存统计信息
+   */
+  async getStats(): Promise<{
+    entryCount: number
+    entries: Array<{ gameType: string; version: string; cachedAt: number }>
+  }> {
+    if (!this.db) {
+      await this.init()
+    }
+
+    return new Promise((resolve, reject) => {
+      if (!this.db) {
+        resolve({ entryCount: 0, entries: [] })
+        return
+      }
+
+      const transaction = this.db.transaction([STORE_NAME], 'readonly')
+      const store = transaction.objectStore(STORE_NAME)
+      const request = store.openCursor()
+
+      const entries: Array<{ gameType: string; version: string; cachedAt: number }> = []
+
+      request.onsuccess = () => {
+        const cursor = request.result
+        if (cursor) {
+          entries.push({
+            gameType: cursor.value.gameType,
+            version: cursor.value.version,
+            cachedAt: cursor.value.cachedAt,
+          })
+          cursor.continue()
+        } else {
+          resolve({ entryCount: entries.length, entries })
+        }
+      }
+
+      request.onerror = () => {
+        console.error('Failed to get cache stats:', request.error)
+        reject(request.error)
+      }
+    })
+  }
 }
 
 // 导出单例
