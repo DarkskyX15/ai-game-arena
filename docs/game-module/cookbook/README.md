@@ -1,7 +1,7 @@
 # AIGA 游戏模块开发 Cookbook
 
-> **版本**: v2.0  
-> **更新日期**: 2026-04-15
+> **版本**: v2.1  
+> **更新日期**: 2026-05-07
 
 本 Cookbook 提供创建 AIGA 游戏模块的完整标准操作流程 (SOP)，从游戏规则制定到最终代码实现，帮助开发者系统性地开发高质量的游戏模块。
 
@@ -28,6 +28,7 @@
 2. [状态与事件设计阶段](#2-状态与事件设计阶段)
 3. [接口设计阶段](#3-接口设计阶段)
 4. [实现阶段](#4-实现阶段)
+5. [AI 客户端开发](#5-ai-客户端开发)
 
 ---
 
@@ -204,6 +205,20 @@ flowchart TD
 
 详细实现指南请参考 [04-implementation/README.md](./04-implementation/README.md)。
 
+---
+
+## 5. AI 客户端开发
+
+如果游戏需要 AI 玩家（使用 LLM 进行决策），参考 [05-ai-client/README.md](./05-ai-client/README.md) 了解:
+
+- AI 抽象基类模式（解耦游戏逻辑与 LLM 实现）
+- LLM System Prompt 设计（规则、弹膛格式、输出格式）
+- 失败重试 + Fallback 模式
+- 客户端本地数值校验（利用 Renderer 结构化数据减少服务端往返）
+- LLM 推理广播（`llm_output` game_event）
+
+参考实现位于 `example-client/` 目录。
+
 ## 快速导航
 
 ### 📚 指导文档（本文档）
@@ -218,6 +233,7 @@ flowchart TD
 | 接口设计 | [03-interface-design/renderer.md](./03-interface-design/renderer.md) | 学习设计 Renderer |
 | 接口设计 | [03-interface-design/visualizer.md](./03-interface-design/visualizer.md) | 学习设计 Visualizer |
 | 实现 | [04-implementation/README.md](./04-implementation/README.md) | 学习代码实现 |
+| AI 客户端 | [05-ai-client/README.md](./05-ai-client/README.md) | 学习 AI 客户端开发 |
 
 ### 📝 产出文档（你的游戏模块）
 

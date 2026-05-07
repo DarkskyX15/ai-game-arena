@@ -111,6 +111,28 @@ game-modules/{game_name}/
 
 ---
 
+## 调试标记注册 (Markers)
+
+开发调试时，通过 `aiga_bricks.utils.markers` 向 DevTool 前端注册调试信息:
+
+| 注册函数 | 调用位置 | 用途 |
+|----------|----------|------|
+| `mark_event_descriptor({...})` | `server.py` 顶层 | 定义 S2C 事件的副标题提取规则（`$field_name` 会被替换为事件数据的对应字段值） |
+| `mark_server_descriptor([...])` | `server.py` 顶层 | 定义服务端状态速查字段 `[(key, label), ...]` |
+| `mark_game_actions({...})` | `server.py` 顶层 | 定义 DevTool 可模拟的服务端事件及示例数据 |
+| `mark_renderer_descriptor([...])` | `renderer/renderer.py` 顶层 | 定义 Renderer 视图速查字段 |
+| `mark_client_actions({...})` | `renderer/renderer.py` 顶层 | 定义客户端可发送动作 `{name: (group, example_payload)}` |
+
+这些是**声明式注册** — 在模块 `import` 时自动执行，零侵入。参考 `build-module/guess-number/` 中的完整示例。
+
+- `mark_event_descriptor` 的 `$field_name` 语法: 从事件数据的对应字段取值，拼接后显示为事件副标题。若字段不存在，保留原文。
+- 不注册的游戏模块不受影响，DevTool 自动回退到默认行为。
+- `reset_markers()` 可在热重载时清空旧数据。
+
+详细文档: [Markers API 参考](../../api/markers.md)
+
+---
+
 ## 3. game.json 配置
 
 ### 3.1 关键字段

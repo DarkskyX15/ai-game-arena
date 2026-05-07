@@ -192,6 +192,51 @@ export { createVisualizer };
 - 动画效果应适度，不影响游戏流畅性
 - 未知事件可以选择忽略或记录日志
 
+#### 2.5 多实例的 CustomEvent 隔离
+
+> 当同一页面存在多个 Visualizer 实例（如 DevTool 的双人调试模式），通过 `window.dispatchEvent(CustomEvent)` 传递事件时，**必须对事件名加 scope**，防止跨实例事件泄漏。
+
+**问题**：不加 scope 的事件名（如 `game-event`）会被所有实例的 `window.addEventListener` 接收到，导致每个实例的 UI 被其他实例的事件驱动，产生重复更新。
+
+**修复**：使用 `context.getVID()` 为每个实例生成唯一 ID，对事件名做 scope：
+
+```typescript
+class MyVisualizer implements VisualizerInstance {
+  private instanceId: string = ''
+
+  initialize(container: HTMLElement, context: VisualizerContext): void {
+    this.instanceId = String(context.getVID())   // 平台提供的递增正整数
+
+    // 在 Vue 组件中:
+    window.addEventListener(`game-state-update-${this.instanceId}`, handler)
+    window.addEventListener(`game-event-${this.instanceId}`, handler)
+  }
+
+  onStateUpdate(_isFull: boolean, state: any, version: number): void {
+    window.dispatchEvent(new CustomEvent(`game-state-update-${this.instanceId}`, {
+      detail: { state, version }
+    }))
+  }
+
+  onGameEvent(eventType: string, data: any): void {
+    window.dispatchEvent(new CustomEvent(`game-event-${this.instanceId}`, {
+      detail: { eventType, data }
+    }))
+  }
+
+  cleanup(): void {
+    window.removeEventListener(`game-state-update-${this.instanceId}`, handler)
+    window.removeEventListener(`game-event-${this.instanceId}`, handler)
+  }
+}
+```
+
+**关键点**:
+- `context.getVID()` 返回该 Visualizer 实例的唯一递增正整数
+- 事件名格式: `{event-name}-{instanceId}`
+- `addEventListener` 和 `removeEventListener` 必须使用相同的 scope 名称
+- `cleanup()` 中务必移除监听器，防止内存泄漏
+
 ---
 
 ### 3. UI 设计

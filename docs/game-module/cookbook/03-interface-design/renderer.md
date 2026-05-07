@@ -434,6 +434,98 @@ __all__ = ["ExportRenderer", "GuessNumberRenderer"]
 
 ---
 
+### 9. 客户端事件的状态驱动模式
+
+> **核心原则**: 客户端事件应主要从 `on_state_update`（比对前后状态差异）产生，`on_game_event` 仅用于无法从状态推断的非状态事件（如聊天消息）。
+
+**为什么采用状态驱动**:
+
+当服务端采用**范式1（状态优先）**时，每次 `notify_state_changed()` 都会触发 `on_state_update`。通过比较前后状态，可以准确检测所有游戏变化（HP 变化、道具消耗、弹膛推进、回合切换等），从而确定应该发射哪些客户端事件。
+
+**不推荐的做法** — 为每个 game_event 写独立 handler：
+
+```
+❌ on_game_event("shot_result") → emit client "shot_result"
+   on_game_event("item_used") → emit client "item_used"
+   on_game_event("sub_round_started") → emit client "sub_round_started"
+   ... (8+ 个独立 handler)
+```
+
+**推荐的做法** — `on_state_update` 作为唯一入口，`on_game_event` 仅限于聊天：
+
+```
+✅ on_state_update(state) {
+     view = generate_view(state)
+     change_summary = diff(prev_view, view)
+     turn_actions = infer_turn_actions(prev_view, view)
+     emit("state_update", {phase, hp, items, chamber, ...})
+     if phase_transition:
+         emit("your_turn", {...}) 或 emit("action_request", {...})
+   }
+
+   on_game_event(type, data) {
+     if type == "chat_broadcast": emit("chat_broadcast", ...)
+     if type == "item_used": emit("item_used", {effect_message, ...})
+   }
+```
+
+**实现要点**:
+- 在 `on_state_update` 入口对比 `self._prev_view` 和当前 view
+- `_build_change_summary(prev, curr)` — 纯函数，检测 HP 变化、道具增减、弹膛推进
+- `_infer_turn_actions(prev, curr)` — 纯函数，从状态差异推断道具效果
+- 阶段转换（phase transition）检测：`phase` 从 `shell_selection` → `playing` 时发射 `your_turn`
+
+---
+
+### 10. 动作校验完整性
+
+> 当 Renderer 对客户端动作（如 `use_item`）进行前置校验时，**校验条件应镜像服务端的全部约束**，而非仅做基础检查。
+
+**为什么需要镜像**:
+
+服务端校验失败时通常是静默 `return`（不发送错误事件），客户端无法感知失败原因。将全部校验前移到 Renderer，可以：
+1. 在失败时即时发送 `error` 事件并 re-emit `your_turn`，触发客户端重试
+2. 提供明确的错误信息（如 "弹膛为空，无法使用啤酒"）
+3. 避免无效网络往返
+
+**可重试 vs 不可重试**:
+
+| 校验失败原因 | 可重试 | 行为 |
+|-------------|--------|------|
+| 道具不在库存 | ✅ | error + re-emit `your_turn` |
+| 条件不满足（如满血用烟） | ✅ | error + re-emit `your_turn` |
+| 不在行动阶段 | ❌ | 仅 error |
+| 不是你的回合 | ❌ | 仅 error |
+
+---
+
+### 11. 状态变更检测（State Diff）模式
+
+> 对比前后两次 `on_state_update` 收到的状态，生成 `change_summary` 文本和 `turn_actions` 列表。
+
+```python
+def _build_change_summary(self, prev: dict, curr: dict) -> str:
+    """纯函数 — 从状态差异构建人类可读的变更摘要"""
+    parts = []
+    if my_hp < prev_my_hp:
+        parts.append(f"你受到 {prev_my_hp - my_hp} 点伤害")
+    if my_hp > prev_my_hp:
+        parts.append(f"你恢复了 {my_hp - prev_my_hp} 点生命")
+    removed = prev_my_items - my_items
+    if removed:
+        parts.append(f"使用了 {', '.join(removed)}")
+    if chamber.remaining < prev_chamber.remaining:
+        parts.append(f"弹膛推进，剩余 {chamber.remaining} 发")
+    return " | ".join(parts) if parts else "状态更新"
+```
+
+**设计原则**:
+- 函数应为**纯函数** — 仅读取 prev/curr，不修改 `self` 状态
+- `_turn_actions` 的填充应在独立的 `_infer_turn_actions()` 中完成
+- 清空时机：`phase == "shell_selection"` 或对手回合
+
+---
+
 ## 文档撰写建议
 
 ### 设计顺序建议

@@ -228,6 +228,31 @@ class MyGame(GameInterface):
 
 **范式2 的事件设计要求**：如果选择不做特殊设计（范式2），则游戏事件中需要包含客户端展示所需的**所有信息**，事件字段设计需要与 [game_events.md](../02-state-events/game_events.md) 同步。例如：`turn_switched` 事件需要包含 `current_player` 字段，而不是让客户端从状态中查询。
 
+> ⚠️ **常见陷阱：`notify_state_changed()` 多次调用导致重复事件**
+>
+> 当事件处理方法链中多个内部方法各自调用 `notify_state_changed()` 时，会导致 Renderer 收到多次 `on_state_update`，进而发射重复的客户端事件（如 `your_turn`）。
+>
+> **典型反例**（射击处理）:
+> ```
+> _handle_shoot():
+>     apply_damage()
+>     await notify_state_changed(True)       ← 第1次: current_turn 仍是 shooter
+>     emit_shot_result(...)
+>     await _switch_turn()                   ← 内部调用 notify_state_changed(True)
+>         └─ set current_turn = opponent     ← 第2次: current_turn 已切换
+> ```
+>
+> 第1次通知时 Renderer 检测到 `is_my_turn=True` → 发射 `your_turn`（此时实际已轮到对手）。
+>
+> **正确做法**：**仅在事件处理方法的最外层末尾调用一次 `notify_state_changed()`**，将回合切换等变更在调用之前完成：
+> ```
+> _handle_shoot():
+>     apply_damage()
+>     emit_shot_result(...)
+>     await _switch_turn(inline)             ← 状态变更但不通知
+>     await notify_state_changed(True)       ← 唯一一次通知，状态已完整
+> ```
+
 ---
 
 ### 5. on_system_event() 方法设计
