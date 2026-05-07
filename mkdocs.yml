@@ -7,8 +7,8 @@ theme:
   - navigation.sections
   - navigation.tabs
   - search.highlight
-    - content.code.copy
-    - content.code.annotate
+  - content.code.copy
+  - content.code.annotate
   palette:
     - scheme: slate
       toggle:
@@ -38,6 +38,7 @@ nav:
           - GameInterface: game-module/api/game-interface.md
           - RendererBase: game-module/api/renderer-base.md
           - Visualizer: game-module/api/visualizer.md
+          - Markers 调试标记: game-module/api/markers.md
       - 配置文件: game-module/config/game-json.md
       - CLI 工具:
           - 总览: game-module/cli/README.md
