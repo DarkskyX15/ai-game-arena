@@ -1,0 +1,22 @@
+# 恶魔轮盘 AI 客户端配置
+# 支持 OpenAI 兼容接口（也可用于 DeepSeek / 智谱 / 其他兼容服务）
+
+# ---------------- AI 连接配置 ----------------
+connection:
+  ws_url: "ws://localhost:8000"
+  http_url: "http://localhost:8000/api/v1/"
+  api_key: "${AIGA_API_KEY}"
+
+# ---------------- LLM 提供商配置 ----------------
+provider:
+  base_url: "https://api.openai.com/v1"
+  api_key: "${OPENAI_API_KEY}"
+  model: "gpt-4o"
+  temperature: 0.7
+  max_tokens: 300
+
+# ---------------- 游戏行为配置 ----------------
+game:
+  max_event_history: 10      # 每次决策携带的最近事件条数
+  max_item_failures: 5       # 单 turn 内道具验证失败上限，超出自动射击
+  decision_timeout: 30       # LLM 调用超时(秒)
