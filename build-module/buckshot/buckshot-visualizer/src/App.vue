@@ -307,7 +307,7 @@ onUnmounted(() => {
 
 /* Chat sidebar - rendered as direct child of buckshot-viz */
 .chat-panel {
-  width: 260px;
+  width: 360px;
   flex-shrink: 0;
 }
 
