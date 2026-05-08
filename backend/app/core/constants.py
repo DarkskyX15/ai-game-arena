@@ -27,7 +27,7 @@ class GameConstants:
     AGENT_ID_PREFIX = "a_"                  # Agent ID 前缀
     VIEWER_ID_PREFIX = "v_"                 # Viewer ID 前缀
     
-    PLAYER_ID_RANDOM_LENGTH = 8             # player_id 随机部分长度
+    PLAYER_ID_RANDOM_LENGTH = 16             # player_id 随机部分长度
     GAME_ID_PREFIX = "g_"                   # 游戏 ID 前缀
     GAME_ID_RANDOM_LENGTH = 12              # game_id 随机部分长度
     

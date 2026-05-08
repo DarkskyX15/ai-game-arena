@@ -213,10 +213,10 @@ class RoomManager:
         except Exception as e:
             logger.error(f"Error broadcasting to {player_id}: {e}")
 
-    def get_player_count(self) -> int:
-        """获取在线玩家数量"""
+    def get_connection_count(self) -> int:
+        """获取在线连接数量"""
         return len(self.connections)
 
-    def get_players(self) -> List[str]:
-        """获取所有在线玩家ID"""
+    def get_connections(self) -> List[str]:
+        """获取所有在线连接ID"""
         return list(self.connections.keys())

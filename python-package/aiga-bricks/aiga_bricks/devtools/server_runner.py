@@ -591,6 +591,40 @@ class ServerRunner:
         except Exception as e:
             logger.exception(f"Error handling state change for game {self._game_id}: {e}")
 
+    # ---------- 选择器解析 ----------
+
+    _PREFIX_MAP = {"a": "a_", "p": "p_", "v": "v_"}
+
+    def _resolve_selector(self, player_id: str) -> List[str]:
+        """
+        将事件目标选择器解析为具体 player_id 列表。
+
+        支持:
+          "*"  → [None] (广播，由调用方特殊处理)
+          "@a" → 所有 agent
+          "@p" → 所有 player
+          "@v" → 所有 viewer
+          "@ap" / "@av" / "@pv" / "@apv" → 组合
+          具体 ID → [player_id]
+          其他 → [] (不转发)
+        """
+        if player_id == "*":
+            return [None]
+        if player_id.startswith("@"):
+            prefixes = set()
+            for ch in player_id[1:]:
+                if ch in self._PREFIX_MAP:
+                    prefixes.add(self._PREFIX_MAP[ch])
+                else:
+                    return []
+            if not prefixes:
+                return []
+            return [pid for pid in self._players
+                    if any(pid.startswith(pf) for pf in prefixes)]
+        return [player_id]
+
+    # ---------- 游戏回调 ----------
+
     async def _on_send_game_event(
         self,
         player_id: str,
@@ -601,30 +635,13 @@ class ServerRunner:
         发送游戏事件回调（S2C）
 
         由 GameInterface 调用，向指定玩家发送事件。
+        支持选择器 "*" / "@a" / "@p" / "@v" / "@ap" / "@av" / "@pv" / "@apv"。
         同时通过 game_comm 记录通讯事件。
-
-        Args:
-            player_id: 目标玩家（"*" 表示广播给所有玩家）
-            event_type: 事件类型
-            data: 事件数据
         """
         try:
-            target_player_id = None if player_id == "*" else player_id
-
-            message = {
-                "type": "game_event",
-                "payload": {
-                    "game_id": self._game_id,
-                    "event_type": event_type,
-                    "data": data,
-                    "target_player_id": target_player_id
-                }
-            }
-
-            self._ws_handler.send_message(message)
-
-            if target_player_id is None or self._get_player_type_from_id(player_id) == "agent":
-                await self._renderer_runner.send_game_event(event_type, data, target_player_id)
+            targets = self._resolve_selector(player_id)
+            for target_player_id in targets:
+                await self._send_game_event_to_target(target_player_id, event_type, data)
 
             self._ws_handler.send_message({
                 "type": "game_comm",
@@ -640,6 +657,22 @@ class ServerRunner:
 
         except Exception as e:
             logger.exception(f"Error sending game event to {player_id}: {e}")
+
+    async def _send_game_event_to_target(self, target_player_id, event_type, data):
+        """向单个目标发送 game_event"""
+        message = {
+            "type": "game_event",
+            "payload": {
+                "game_id": self._game_id,
+                "event_type": event_type,
+                "data": data,
+                "target_player_id": target_player_id
+            }
+        }
+        self._ws_handler.send_message(message)
+
+        if target_player_id is None or self._get_player_type_from_id(target_player_id) == "agent":
+            await self._renderer_runner.send_game_event(event_type, data, target_player_id)
 
     def _on_log(self, source_type: str, level: str, message: str, timestamp: float) -> None:
         """

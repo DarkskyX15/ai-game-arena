@@ -25,6 +25,7 @@ from app.utils.api_key_cache import get_api_key_cache
 from app.api.websocket.agent_handler import agent_websocket_handler
 from app.api.websocket.player_handler import player_websocket_handler
 from app.api.websocket.viewer_handler import viewer_websocket_handler
+from app.utils.id_generator import generate_player_id
 from app.api.websocket.protocol import ErrorCode
 from app.models import messages
 
@@ -147,10 +148,10 @@ def register_websocket_routes(app: FastAPI, game_manager: GameManager) -> None:
         1. 接受连接
         2. 提取并验证 JWT，获取 user_id
         3. 验证游戏存在
-        4. 生成 viewer_id（基于 user_id）
+        4. 生成 viewer_id（随机，与 agent/player 统一格式）
         5. 进入 Handler 处理
 
-        注意：viewer_id 不暴露在 URL 中，而是通过 JWT 的 user_id 生成
+        注意：viewer_id 不暴露在 URL 中
         """
         await websocket.accept()
 
@@ -171,8 +172,8 @@ def register_websocket_routes(app: FastAPI, game_manager: GameManager) -> None:
         if not game_session:
             return
 
-        # 生成 viewer_id（基于 user_id，确保同一用户在同一游戏中 viewer_id 一致）
-        viewer_id = f"v_{user_id}"
+        # 生成 viewer_id（与 agent/player 统一使用 generate_player_id）
+        viewer_id = generate_player_id("v_")
 
         # 进入 Handler
         await viewer_websocket_handler(websocket, game_id, viewer_id, user_id, game_session)

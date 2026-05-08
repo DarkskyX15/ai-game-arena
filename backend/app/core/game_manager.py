@@ -334,26 +334,61 @@ class GameSession:
                 f"hash={self.state_sync.get_state_hash()}"
             )
     
+    # ---------- 选择器解析 ----------
+
+    _PREFIX_MAP = {"a": "a_", "p": "p_", "v": "v_"}
+
+    def _resolve_selector(self, player_id: str) -> List[str]:
+        """
+        将事件目标选择器解析为具体 player_id 列表。
+
+        支持:
+          "*"  → [None] (广播)
+          "@a" → 所有 agent
+          "@p" → 所有 player
+          "@v" → 所有 viewer
+          "@ap" / "@av" / "@pv" / "@apv" → 组合
+          具体 ID → [player_id]
+          其他 → []
+        """
+        if player_id == "*":
+            return [None]
+        if player_id.startswith("@"):
+            prefixes = set()
+            for ch in player_id[1:]:
+                if ch in self._PREFIX_MAP:
+                    prefixes.add(self._PREFIX_MAP[ch])
+                else:
+                    return []
+            if not prefixes:
+                return []
+            return [cid for cid in self.room_manager.get_connections()
+                    if any(cid.startswith(pf) for pf in prefixes)]
+        return [player_id]
+
     async def _send_game_event(self, player_id: str, event_type: str, data: Dict[str, Any]) -> None:
         """
         发送 game_event 到指定玩家
-        
+
+        支持选择器 "*" / "@a" / "@p" / "@v" / "@ap" / "@av" / "@pv" / "@apv"。
+
         Args:
-            player_id: 目标玩家ID ("*" 表示广播)
+            player_id: 目标玩家ID或选择器
             event_type: 事件类型
             data: 事件数据
         """
+        targets = self._resolve_selector(player_id)
         message = create_game_event_message(
             game_id=self.game_id,
             event_type=event_type,
             data=data
         )
-        
-        if player_id == "*":
-            await self.room_manager.broadcast(message)
-        else:
-            self.room_manager.send_to(player_id, message)
-        
+        for target_id in targets:
+            if target_id is None:
+                await self.room_manager.broadcast(message)
+            else:
+                self.room_manager.send_to(target_id, message)
+
         logger.debug(f"Game event '{event_type}' sent to {player_id} for game {self.game_id}")
     
     async def handle_game_event(self, player_id: str, event_type: str, data: Dict[str, Any]) -> None:

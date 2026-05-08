@@ -363,15 +363,14 @@ class BuckshotGame(GameInterface):
             return
         sender = self.state.get_player(player_id) if self.state else None
         sender_name = data.get("sender_name") or (sender.nickname if sender else player_id)
-        for p in self.players:
-            await self.emit_game_event(p.id, "llm_output", {
-                "sender_id": player_id,
-                "sender_name": sender_name,
-                "reasoning": reasoning,
-                "action": action,
-                "item": data.get("item", ""),
-                "target": data.get("target", ""),
-            })
+        await self.emit_game_event("@v", "llm_output", {
+            "sender_id": player_id,
+            "sender_name": sender_name,
+            "reasoning": reasoning,
+            "action": action,
+            "item": data.get("item", ""),
+            "target": data.get("target", ""),
+        })
 
     # ==================== 轮次/子轮次管理 ====================
 
@@ -488,13 +487,12 @@ class BuckshotGame(GameInterface):
         await self.notify_state_changed(True)
 
         # 广播子轮次开始
-        for p in self.players:
-            await self.emit_game_event(p.id, "sub_round_started", {
-                "round_number": self.state.round.round_number,
-                "sub_round_number": mid,
-                "half_shells": half,
-                "total_shells": half * 2,
-            })
+        await self.emit_game_event("@pv", "sub_round_started", {
+            "round_number": self.state.round.round_number,
+            "sub_round_number": mid,
+            "half_shells": half,
+            "total_shells": half * 2,
+        })
 
         # 通知第一选择人
         await self.emit_game_event(last_mover, "shell_selection_required", {
@@ -527,12 +525,11 @@ class BuckshotGame(GameInterface):
 
         logger.info("Sub-round ended, loser=%s, winner=%s", loser_id, winner_id)
 
-        for p in self.players:
-            await self.emit_game_event(p.id, "sub_round_result", {
-                "loser_id": loser_id,
-                "winner_id": winner_id,
-                "match_hp": p0.hp == p1.hp,
-            })
+        await self.emit_game_event("@pv", "sub_round_result", {
+            "loser_id": loser_id,
+            "winner_id": winner_id,
+            "match_hp": p0.hp == p1.hp,
+        })
 
         # 进入下一子轮次
         await self._start_sub_round()
@@ -564,8 +561,7 @@ class BuckshotGame(GameInterface):
                      shells.count("blank"))
 
         await self.notify_state_changed(True)
-        for p in self.players:
-            await self.emit_game_event(p.id, "shells_loaded", {})
+        await self.emit_game_event("@pv", "shells_loaded", {})
 
     async def _switch_turn(self) -> None:
         """切换回合（考虑手铐）"""
@@ -587,12 +583,11 @@ class BuckshotGame(GameInterface):
             self.state.handsaw_active = False
 
             await self.notify_state_changed(True)
-            for p in self.players:
-                await self.emit_game_event(p.id, "item_used", {
-                    "player_id": current,
-                    "item": "handcuffs",
-                    "effect": {"type": "cuff_triggered", "message": f"{next_player.nickname} 被铐住，跳过回合"},
-                })
+            await self.emit_game_event("@apv", "item_used", {
+                "player_id": current,
+                "item": "handcuffs",
+                "effect": {"type": "cuff_triggered", "message": f"{next_player.nickname} 被铐住，跳过回合"},
+            })
             return
 
         self.state.current_turn = next_player_id
@@ -605,44 +600,39 @@ class BuckshotGame(GameInterface):
     async def _emit_shot_result(self, shooter_id: str, target: str, shell_type: str,
                                  damage: int, shooter_hp: int, target_hp: int,
                                  is_target_self: bool) -> None:
-        for p in self.players:
-            await self.emit_game_event(p.id, "shot_result", {
-                "shooter_id": shooter_id,
-                "target": target,
-                "shell_type": shell_type,
-                "damage": damage,
-                "shooter_hp": shooter_hp,
-                "target_hp": target_hp,
-            })
+        await self.emit_game_event("@pv", "shot_result", {
+            "shooter_id": shooter_id,
+            "target": target,
+            "shell_type": shell_type,
+            "damage": damage,
+            "shooter_hp": shooter_hp,
+            "target_hp": target_hp,
+        })
 
     async def _emit_item_used(self, player_id: str, item: str, effect: Dict[str, Any]) -> None:
-        for p in self.players:
-            await self.emit_game_event(p.id, "item_used", {
-                "player_id": player_id,
-                "item": item,
-                "effect": effect,
-            })
+        await self.emit_game_event("@apv", "item_used", {
+            "player_id": player_id,
+            "item": item,
+            "effect": effect,
+        })
 
     async def _emit_round_ended(self, loser_id: str) -> None:
-        for p in self.players:
-            await self.emit_game_event(p.id, "round_ended", {
-                "round_number": self.state.round.round_number,
-                "loser_id": loser_id,
-                "loser_hp": 0,
-            })
+        await self.emit_game_event("@pv", "round_ended", {
+            "round_number": self.state.round.round_number,
+            "loser_id": loser_id,
+            "loser_hp": 0,
+        })
 
     async def _emit_chat_broadcast(self, sender_id: str, sender_name: str, text: str, timestamp: int) -> None:
-        for p in self.players:
-            await self.emit_game_event(p.id, "chat_broadcast", {
-                "sender_id": sender_id,
-                "sender_name": sender_name,
-                "text": text,
-                "timestamp": timestamp,
-            })
+        await self.emit_game_event("@apv", "chat_broadcast", {
+            "sender_id": sender_id,
+            "sender_name": sender_name,
+            "text": text,
+            "timestamp": timestamp,
+        })
 
     async def _emit_game_ended(self, reason: str) -> None:
-        for p in self.players:
-            await self.emit_game_event(p.id, "game_ended", {
-                "winner_id": self.state.winner,
-                "reason": reason,
-            })
+        await self.emit_game_event("@apv", "game_ended", {
+            "winner_id": self.state.winner,
+            "reason": reason,
+        })
