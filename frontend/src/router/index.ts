@@ -7,6 +7,11 @@ const router = createRouter({
     {
       path: '/',
       name: 'Home',
+      component: () => import('@/views/Home.vue'),
+    },
+    {
+      path: '/lobby',
+      name: 'Lobby',
       component: () => import('@/views/lobby/Lobby.vue'),
     },
     {
