@@ -12,6 +12,9 @@
         <!-- 导航菜单 -->
         <nav class="nav-menu">
           <router-link to="/" class="nav-item" :class="{ active: $route.path === '/' }">
+            首页
+          </router-link>
+          <router-link to="/lobby" class="nav-item" :class="{ active: $route.path === '/lobby' }">
             游戏大厅
           </router-link>
           <router-link
