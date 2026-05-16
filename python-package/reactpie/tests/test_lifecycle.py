@@ -1,0 +1,195 @@
+import pytest
+from reactpie import (
+    RClass, reactive, reactive_self,
+    ReactBase, ReactContext, ReactRouter,
+    DeltaType, ReactID, RList, RDict, RSet,
+)
+from tests.conftest import _test_router
+
+
+@_test_router
+class Leaf(RClass):
+    val = reactive(int, default=0)
+
+
+@_test_router
+class Branch(RClass):
+    name = reactive(str, default="branch")
+    leaf = reactive(Leaf)
+
+
+@_test_router
+class Tree(RClass):
+    name = reactive(str, default="tree")
+    branch = reactive(Branch)
+
+
+class TestReactiveLiveDie:
+    def test_live_increments_count(self):
+        obj = Leaf()
+        assert obj._live == 0
+        obj.reactive_live()
+        assert obj._live == 1
+
+    def test_live_registers_in_context(self, ctx):
+        obj = Leaf()
+        assert not ctx.has_live_react(obj._rid)
+        obj.reactive_live()
+        assert ctx.has_live_react(obj._rid)
+
+    def test_die_unregisters_from_context(self, ctx):
+        obj = Leaf()
+        obj.reactive_live()
+        rid = obj._rid
+        assert ctx.has_live_react(rid)
+        obj.reactive_die()
+        assert not ctx.has_live_react(rid)
+
+    def test_live_emits_create_delta(self, captured_deltas):
+        captured_deltas.clear()
+        obj = Leaf()
+        obj.reactive_live()
+        create_deltas = [d for d in captured_deltas if d.dtp == DeltaType.CREATE]
+        assert len(create_deltas) == 1
+        assert create_deltas[0].rid == obj._rid
+
+    def test_die_emits_delete_delta(self, captured_deltas):
+        obj = Leaf()
+        obj.reactive_live()
+        captured_deltas.clear()
+        obj.reactive_die()
+        delete_deltas = [d for d in captured_deltas if d.dtp == DeltaType.DELETE]
+        assert len(delete_deltas) == 1
+        assert delete_deltas[0].rid == obj._rid
+
+
+class TestConnectDisconnect:
+    def test_connect_sets_parent(self):
+        parent = Branch()
+        child = Leaf()
+        pair = parent.reactive_connect(child)
+        assert child._parent is parent
+        assert pair is child
+
+    def test_connect_calls_live(self, ctx):
+        parent = Branch()
+        child = Leaf()
+        assert child._live == 0
+        assert not ctx.has_live_react(child._rid)
+        parent.reactive_connect(child)
+        assert child._live == 1
+        assert ctx.has_live_react(child._rid)
+
+    def test_disconnect_clears_parent(self, ctx):
+        parent = Branch()
+        child = Leaf()
+        parent.reactive_connect(child)
+        parent.reactive_disconnect(child)
+        assert child._parent is None
+        assert child._live == 0
+        assert not ctx.has_live_react(child._rid)
+
+    def test_disconnect_multiple_times(self):
+        parent = Branch()
+        child = Leaf()
+        parent.reactive_connect(child)
+        assert child._live == 1
+        parent.reactive_connect(child)
+        assert child._live == 2
+        parent.reactive_disconnect(child)
+        assert child._live == 1
+
+    def test_disconnect_does_not_die_when_still_live(self, ctx):
+        parent1 = Branch()
+        parent2 = Branch()
+        child = Leaf()
+        parent1.reactive_connect(child)
+        parent2.reactive_connect(child)
+        assert child._live == 2
+        parent1.reactive_disconnect(child)
+        assert child._live == 1
+        assert ctx.has_live_react(child._rid)
+
+
+class TestCascadeDie:
+    def test_parent_die_cascades_to_child(self, ctx):
+        parent = Branch()
+        child = Leaf()
+        parent.reactive_live()
+        parent.leaf = child
+        child_rid = child._rid
+        assert ctx.has_live_react(child_rid)
+        parent.reactive_die()
+        assert not ctx.has_live_react(parent._rid)
+        assert not ctx.has_live_react(child_rid)
+
+    def test_deep_cascade(self, ctx):
+        tree = Tree()
+        branch = Branch()
+        leaf = Leaf()
+        tree.reactive_live()
+        tree.branch = branch
+        branch.leaf = leaf
+        leaf_rid = leaf._rid
+        branch_rid = branch._rid
+        tree_rid = tree._rid
+        tree.reactive_die()
+        assert not ctx.has_live_react(tree_rid)
+        assert not ctx.has_live_react(branch_rid)
+        assert not ctx.has_live_react(leaf_rid)
+
+    def test_die_only_when_live_zero(self, ctx):
+        child = Leaf()
+        child.reactive_live()
+        rid = child._rid
+        child._live = 2
+        child.reactive_die()
+        assert child._live == 1
+        assert ctx.has_live_react(rid)
+        child.reactive_die()
+        assert child._live == 0
+        assert not ctx.has_live_react(rid)
+
+
+class TestContainerLifecycle:
+    def test_container_children_connected_on_append(self, router, captured_deltas):
+        lst = RList.reactive_from(router, [])
+        child = Leaf()
+        captured_deltas.clear()
+        lst.append(child)
+        assert child._parent is lst
+        create_deltas = [d for d in captured_deltas if d.dtp == DeltaType.CREATE]
+        assert len(create_deltas) >= 1
+
+    def test_container_die_cascades_to_children(self, ctx, router):
+        lst = RList.reactive_from(router, [])
+        child = Leaf()
+        lst.reactive_live()
+        lst.append(child)
+        child_rid = child._rid
+        assert ctx.has_live_react(child_rid)
+        lst.reactive_die()
+        assert not ctx.has_live_react(child_rid)
+
+
+class TestRClassAutoLifecycle:
+    def test_assign_reactive_field_connects(self, ctx):
+        parent = Branch()
+        child = Leaf()
+        assert child._live == 0
+        parent.leaf = child
+        assert child._parent is parent
+        assert child._live == 1
+        assert ctx.has_live_react(child._rid)
+
+    def test_replace_reactive_field_disconnects_old(self, ctx):
+        parent = Branch()
+        child1 = Leaf()
+        child2 = Leaf()
+        parent.leaf = child1
+        old_rid = child1._rid
+        parent.leaf = child2
+        assert child1._parent is None
+        assert child1._live == 0
+        assert not ctx.has_live_react(old_rid)
+        assert child2._parent is parent
