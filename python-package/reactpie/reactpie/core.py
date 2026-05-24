@@ -27,18 +27,41 @@ logging.basicConfig(level=logging.INFO)
 _max_depth = 64
 
 def set_max_depth(depth: int):
+    """Set the maximum propagation depth for reactive delta bubbling.
+
+    Deltas that bubble beyond this depth will be discarded with a warning
+    to prevent infinite propagation loops.
+
+    Args:
+        depth: The new maximum propagation depth.
+    """
     global _max_depth
     _max_depth = depth
 
 
 class ReactID:
+    """A lightweight reference to a reactive instance by its unique id.
+
+    Used in serialized payloads to represent cross-references between
+    reactive objects without embedding the full object data.
+    """
     def __init__(self, rid: int):
+        """Initialize the reference with a reactive id.
+
+        Args:
+            rid: The unique reactive identifier.
+        """
         self.rid = rid
     def __repr__(self):
         return f'@{self.rid}'
 
 
 class DeltaType(Enum):
+    """Enumeration of all possible reactive change types.
+
+    These values are serialized into the binary delta protocol so clients
+    know how to apply incoming patches.
+    """
     UPDATE = 0
     CREATE = 1
     DELETE = 2
@@ -54,7 +77,23 @@ class DeltaType(Enum):
 
 
 class _ReactiveAnchor:
+    """Internal descriptor that marks a field as reactive on an RClass.
+
+    Stores metadata about a reactive field: its declared type, default
+    value, factory callable, and whether it represents a container,
+    a reactive reference, or a self-reference.
+    """
     def __init__(self, cls, default, factory, is_container, is_reactive, is_self):
+        """Initialize the reactive field descriptor.
+
+        Args:
+            cls: The declared type of the field.
+            default: Static default value (or None).
+            factory: Zero-argument callable for the default value (or None).
+            is_container: True if the field holds a list/dict/set.
+            is_reactive: True if the field references another ``ReactBase`` (include containers).
+            is_self: True if the field is a self-reference (resolved lazily).
+        """
         self.cls = cls
         self.default = default
         self.factory = factory
@@ -71,7 +110,17 @@ class _ReactiveAnchor:
 # =============================================================================
 
 class ReactContext:
-    _MAX_ID: int = (1 << 32) - 1
+    """Central registry that manages reactive instance lifecycles and type identities.
+
+    Tracks all live reactive instances by their unique id, maps between
+    Python types and numeric type ids for serialization, and owns the
+    routers that dispatch deltas.  Thread-safe via an internal lock.
+
+    A global ``default_context`` is created at module load; most single-context
+    applications can use that directly.
+    """
+
+    _MAX_ID: int = (1 << 64) - 1
     _types: dict[type, int]
     _rtypes: dict[int, type]
 
@@ -79,6 +128,12 @@ class ReactContext:
 
 
     def __init__(self, is_client: bool = False):
+        """Initialize the context.
+
+        Args:
+            is_client: If True, this context operates on the client side and
+                will NOT push ANY deltas to routers.
+        """
         self._lock = threading.Lock()
         self.is_client = is_client
         self._react_id = 0
@@ -88,6 +143,13 @@ class ReactContext:
         self._rtypes = { 0: RList, 1: RDict, 2: RSet, }
 
     def next_react_id(self) -> int:
+        """Allocate and return the next unique reactive id.
+
+        The id wraps around after 2^64-1 to avoid overflow.
+
+        Returns:
+            A new unique reactive id as an integer.
+        """
         with self._lock:
             if self._react_id >= self._MAX_ID:
                 self._react_id = 0
@@ -95,30 +157,84 @@ class ReactContext:
             return self._react_id
 
     def get_live_react(self, rid: int) -> "ReactBase | None":
+        """Look up a live reactive instance by its id.
+
+        Returns None (with a warning log) if the id is not registered.
+
+        Args:
+            rid: The reactive id to look up.
+
+        Returns:
+            The ``ReactBase`` instance, or None if not found.
+        """
         react = self._live_reacts.get(rid, None)
         if react is None:
             logging.warning(f'Null reference to react instance at {rid}')
         return react
 
     def has_live_react(self, rid: int) -> bool:
+        """Check if a reactive instance with the given id is registered.
+
+        Args:
+            rid: The reactive id to check.
+
+        Returns:
+            True if the id is registered, False otherwise.
+        """
         with self._lock:
             return rid in self._live_reacts
 
     def register(self, instance: "ReactBase"):
+        """Register a reactive instance in the live registry.
+
+        Called automatically when an instance transitions to the live state.
+
+        Args:
+            instance: The ``ReactBase`` instance to register.
+        """
         with self._lock:
             self._live_reacts[instance.__rp_rid__] = instance
 
     def unregister(self, rid: int) -> "ReactBase | None":
+        """Remove a reactive instance from the registry and return it.
+
+        Returns None if the id was not registered.
+
+        Args:
+            rid: The reactive id to unregister.
+
+        Returns:
+            The removed ``ReactBase`` instance, or None.
+        """
         with self._lock:
             return self._live_reacts.pop(rid, None)
 
     def create_router(self, name: str) -> "ReactRouter":
+        """Create and register a new router with the given name.
+
+        Routers owned by a client-side context will not push deltas.
+
+        Args:
+            name: A unique name for the router.
+
+        Returns:
+            The newly created ``ReactRouter``.
+        """
         router = ReactRouter(name, self)
         with self._lock:
             self._routers[name] = router
         return router
 
     def include_type(self, *multiple_cls: type["ReactBase"]) -> None:
+        """Assign numeric type ids to the given RClass types.
+
+        Recursively discovers transitive dependencies via each class's
+        ``__reactive_include__`` set so that all referenced types get ids.
+        Types are sorted by fully-qualified name for deterministic ordering.
+
+        Args:
+            *multiple_cls: One or more ``RClass`` subtypes to register.
+        """
         visited: set[type["ReactBase"]] = set()
         pending: deque[type["ReactBase"]] = deque()
 
@@ -138,13 +254,41 @@ class ReactContext:
             self._types[cls] = key
 
     def get_type_id(self, cls: type["ReactBase"]) -> int:
+        """Return the numeric type id for *cls*.
+
+        Args:
+            cls: The ``ReactBase`` subclass.
+
+        Returns:
+            The numeric type id, or -1 if not registered.
+        """
         return self._types.get(cls, -1)
     
     def get_type(self, tid: int) -> Optional[type["ReactBase"]]:
+        """Return the Python type for the given numeric type id.
+
+        Args:
+            tid: The numeric type id.
+
+        Returns:
+            The corresponding ``ReactBase`` subclass, or None.
+        """
         return self._rtypes.get(tid, None)
 
 
 class ReactRouter:
+    """Routes reactive deltas from instances to a callback (server push or client apply).
+
+    Each router belongs to a ``ReactContext`` and operates in one of two
+    modes set via ``set_mode()``:
+
+    * **instant** (default) — every delta is forwarded to the callback immediately.
+    * **batch** — deltas are accumulated and the callback receives them in
+      groups, which the ``ReactServer`` uses to build ``MultiDelta`` packets.
+
+    Can be used as a class decorator to bind an ``RClass`` to this router.
+    """
+
     name: str
     context: ReactContext
 
@@ -153,21 +297,49 @@ class ReactRouter:
     _router_callback: Optional[Callable[["ReactiveDelta"], None]] = None
 
     def __init__(self, name: str, context: ReactContext):
+        """Initialize the router.
+
+        Args:
+            name: A human-readable name for this router.
+            context: The ``ReactContext`` that owns this router.
+        """
         self.name = name
         self.context = context
 
     def __call__(self, cls: type[T]) -> type[T]:
+        """Decorator: bind *cls* (an RClass) to this router and its context.
+
+        Args:
+            cls: An ``RClass`` subclass to bind.
+
+        Returns:
+            The same class (for use as a decorator).
+        """
         setattr(cls, '__reactive_router__', self)
         setattr(cls, '__reactive_context__', self.context)
         return cls
 
 
     def set_mode(self, interval: float = 0) -> Self:
+        """Configure the delta dispatch mode.
+
+        Args:
+            interval: If <= 0, use instant mode. Otherwise batch deltas
+                      with the given interval (in seconds).
+
+        Returns:
+            self for method chaining.
+        """
         self._interval = interval
         self._is_instant = interval < 0
         return self
 
     def push_delta(self, delta: "ReactiveDelta"):
+        """Forward a delta to the registered callback (if any).
+
+        Args:
+            delta: The ``ReactiveDelta`` to push.
+        """
         if self._router_callback:
             try:
                 self._router_callback(delta)
@@ -175,10 +347,16 @@ class ReactRouter:
                 logging.error(f'Error in router callback for {self.name}: {e}')
 
     def set_callback(self, callback: Callable[["ReactiveDelta"], None]) -> None:
+        """Register the callback that receives deltas pushed through this router.
+
+        Args:
+            callback: A callable that accepts a ``ReactiveDelta``.
+        """
         self._router_callback = callback
     
     @property
     def is_client(self) -> bool:
+        """True if this router's context is a client-side context."""
         return self.context.is_client
 
 
@@ -201,18 +379,46 @@ TAG_SET = 0x0B
 
 
 def _zigzag_encode(value: int) -> int:
+    """Encode a signed integer as an unsigned integer using zigzag encoding.
+
+    Maps negative values to odd numbers so that small-magnitude integers
+    (both positive and negative) yield small unsigned values suitable for
+    LEB128 compression.
+
+    Args:
+        value: The signed integer to encode.
+
+    Returns:
+        The zigzag-encoded unsigned integer.
+    """
     if value >= 0:
         return value << 1
     return ((-value) << 1) - 1
 
 
 def _zigzag_decode(value: int) -> int:
+    """Decode a zigzag-encoded unsigned integer back to a signed integer.
+
+    Args:
+        value: The zigzag-encoded unsigned integer.
+
+    Returns:
+        The decoded signed integer.
+    """
     if value & 1:
         return -(value >> 1) - 1
     return value >> 1
 
 
 def _encode_leb128_u(value: int) -> bytes:
+    """Encode an unsigned integer as LEB128 variable-length bytes.
+
+    Args:
+        value: The unsigned integer to encode.
+
+    Returns:
+        The LEB128-encoded bytes.
+    """
     result = bytearray()
     while value > 0x7F:
         result.append((value & 0x7F) | 0x80)
@@ -222,6 +428,15 @@ def _encode_leb128_u(value: int) -> bytes:
 
 
 def _decode_leb128_u(data: bytes, offset: int) -> tuple[int, int]:
+    """Decode a LEB128 unsigned integer from *data* starting at *offset*.
+
+    Args:
+        data: The raw byte buffer.
+        offset: The starting byte position.
+
+    Returns:
+        A tuple of ``(decoded_value, new_offset)``.
+    """
     result = 0
     shift = 0
     while True:
@@ -242,6 +457,10 @@ WatchCallback = Callable[[RT, "ReactiveDelta"], bool | None]
 
 
 class _ReactiveWatchItem:
+    """Internal entry representing a registered watch callback with its filter criteria.
+
+    Ordered by priority (lower = higher priority) via heap-based comparisons.
+    """
     def __init__(
         self,
         callback: WatchCallback,
@@ -249,6 +468,14 @@ class _ReactiveWatchItem:
         depth: int,
         field: int
     ):
+        """Initialize the watch item.
+
+        Args:
+            callback: The function to call when a matching delta arrives.
+            priority: Lower values execute first (heap-ordered).
+            depth: Maximum propagation depth this callback responds to.
+            field: Numeric field id filter (-1 means catch all fields).
+        """
         self.callback = callback
         self.priority = priority
         self.depth = depth
@@ -268,6 +495,24 @@ ReactWatchCallbacks = list[_ReactiveWatchItem]
 
 
 class ReactBase(ABC):
+    """Abstract base for all reactive objects in the framework.
+
+    Manages the reactive lifecycle (live/die), delta propagation, watch
+    callback dispatch, and serialization hooks. Every reactive type
+    (``RClass`` and the container types ``RList``, ``RDict``, ``RSet``)
+    derives from this class.
+
+    Key instance attributes (all prefixed ``__rp_`` for internal use):
+        * ``__rp_rid__`` — unique reactive id assigned by the context.
+        * ``__rp_live__`` — reference count; > 0 means the instance is "alive".
+        * ``__rp_parent__`` — parent reactive instance, set when connected.
+        * ``__rp_router__`` — the ``ReactRouter`` this instance is bound to.
+        * ``__rp_context__`` — the owning ``ReactContext``.
+        * ``__rp_cmap__`` — maps child reactive ids to local field ids for
+          correct watch filtering.
+        * ``__rp_wcbs__`` / ``__rp_twcbs__`` — registered watch callbacks.
+    """
+
     __rp_rid__: int
     __rp_live__: int = 0
     __rp_parent__: Optional["ReactBase"] = None
@@ -289,37 +534,99 @@ class ReactBase(ABC):
 
     @abstractmethod
     def reactive_dump(self) -> Any:
+        """Serialize this instance to a plain data structure for transport.
+
+        Returns:
+            A JSON-like structure (tuple/list/dict of primitives and ReactIDs)
+            that can be passed to ``_encode_value`` for binary serialization.
+        """
         ...
     
     @classmethod
     @abstractmethod
     def reactive_load(cls, router: ReactRouter, data: Any) -> Self:
+        """Reconstruct an instance from deserialized data on the client side.
+
+        Args:
+            router: The router (and context) the new instance should be bound to.
+            data: The result of a previous ``reactive_dump()`` call.
+
+        Returns:
+            A fully initialized instance with all cross-references resolved.
+        """
         ...
     
     @abstractmethod
     def reactive_reacts(self) -> list["ReactBase"]:
+        """Return all child reactive instances directly owned by this instance.
+
+        Returns:
+            A list of child ``ReactBase`` instances.
+        """
         ...
 
     @abstractmethod
     def reactive_patch(self, delta: "ReactiveDelta"):
+        """Apply an incoming delta to mutate this instance in place.
+
+        Called on the client side when a delta is received for this instance.
+
+        Args:
+            delta: The ``ReactiveDelta`` to apply.
+        """
         ...
 
     @abstractmethod
     def reactive_field_id(self, field: str) -> int:
+        """Map a field name to its numeric field id.
+
+        Args:
+            field: The field name to look up.
+
+        Returns:
+            The numeric field id, or -1 if not found.
+        """
         ...
 
 
     def reactive_connect(self, react: "ReactBase") -> "ReactBase":
+        """Attach *react* as a child and mark it as live.
+
+        Sets the parent reference and increments the child's live count.
+
+        Args:
+            react: The ``ReactBase`` instance to attach.
+
+        Returns:
+            The attached instance (same as *react*).
+        """
         react.__rp_parent__ = self
         react.reactive_live()
         return react
 
     def reactive_disconnect(self, react: "ReactBase") -> "ReactBase":
+        """Detach *react* from this parent and mark it as dead.
+
+        Decrements the child's live count; the child is fully removed
+        from the context when the count reaches zero.
+
+        Args:
+            react: The ``ReactBase`` instance to detach.
+
+        Returns:
+            The detached instance (same as *react*).
+        """
         react.__rp_parent__ = None
         react.reactive_die()
         return react
     
     def reactive_live(self):
+        """Transition this instance to the live state.
+
+        On first call (when the live count goes from 0 to 1), the instance
+        is registered with its context and a CREATE delta is pushed (unless
+        this is a client-side context).
+        """
         if self.__rp_live__ == 0:
             self.__rp_context__.register(self)
             if not self.__rp_router__.is_client:
@@ -329,6 +636,12 @@ class ReactBase(ABC):
         self.__rp_live__ += 1
     
     def reactive_die(self):
+        """Decrement the live count; destroy when it reaches zero.
+
+        When the count hits zero the instance is unregistered, a DELETE
+        delta is pushed (unless client-side), and all child reactive
+        instances are recursively killed.
+        """
         if self.__rp_live__ == 0:
             return
         self.__rp_live__ -= 1
@@ -348,6 +661,16 @@ class ReactBase(ABC):
         depth: int = 0,
         previous: Optional["ReactBase"] = None
     ) -> None:
+        """Call local watch callbacks and bubble the delta up to the parent.
+
+        On the server side, the delta is also pushed to the router at depth 0
+        so it can be serialized and sent to clients.
+
+        Args:
+            delta: The delta being propagated.
+            depth: Current propagation depth (starts at 0).
+            previous: The child instance that originated (or forwarded) the delta.
+        """
         if depth > _max_depth:
             logging.warning(
                 f"ReactDelta propagation exceeds max depth {_max_depth}: \n\t{delta}")
@@ -364,6 +687,15 @@ class ReactBase(ABC):
         depth: int,
         previous: Optional["ReactBase"] = None
     ) -> None:
+        """Invoke matching watch callbacks on this instance for the given delta.
+
+        Callbacks are ordered by priority and filtered by field id and depth.
+        If a callback returns ``True``, subsequent callbacks are skipped.
+
+        When *previous* is not None, the field id is resolved from the
+        ``__rp_cmap__`` mapping of that child instance, so callbacks know
+        which field changed.
+        """
         # get field_id from delta.tid if message is raised from self
         # otherwise, get field_id from field which stores previous react.
         field_id = (
@@ -397,6 +729,16 @@ class ReactBase(ABC):
         depth: int,
         field: Optional[str]
     ):
+        """Register a watch callback on this instance.
+
+        Args:
+            callback: Called with ``(instance, delta)`` whenever a matching
+                      delta arrives. Return ``True`` to stop propagation.
+            priority: Lower values run first (heap-ordered).
+            catch: If set, only fire for this specific ``DeltaType``.
+            depth: Maximum propagation depth this callback cares about.
+            field: If set, only fire for changes to this field name.
+        """
         field_id = -1 if field is None else self.reactive_field_id(field)
         item = _ReactiveWatchItem(callback, priority, depth, field_id)
         if catch is None:
@@ -410,6 +752,11 @@ class ReactBase(ABC):
                 heappush(q, item)
 
     def reactive_cancel(self, callback: WatchCallback):
+        """Remove a previously registered watch callback from this instance.
+
+        Args:
+            callback: The callback function to remove.
+        """
         for i, item in enumerate(self.__rp_wcbs__):
             if item.callback == callback:
                 self.__rp_wcbs__.pop(i)
@@ -421,6 +768,18 @@ class ReactBase(ABC):
                     break
 
     def reactive_unpackage(self, pack: Any) -> Any:
+        """Resolve a ``ReactID`` wrapper back to a live instance, or pass through.
+
+        On the client side, serialized data may contain ``ReactID`` placeholders
+        instead of full objects. This method dereferences them via the context.
+
+        Args:
+            pack: The value to unpackage (may be a ``ReactID`` or any other value).
+
+        Returns:
+            The resolved ``ReactBase`` instance if *pack* is a ``ReactID``,
+            otherwise *pack* itself.
+        """
         if isinstance(pack, ReactID):
             return self.__rp_context__.get_live_react(pack.rid)
         return pack
@@ -432,6 +791,11 @@ class ReactBase(ABC):
 
 
 class _WatchDecorator(Generic[RT]):
+    """Callable returned by ``watch()`` that doubles as a decorator.
+
+    When used as ``@watch(instance, ...)`` on a function, it registers
+    that function as a watch callback on *instance*.
+    """
     def __init__(
         self,
         instance: RT,
@@ -440,6 +804,15 @@ class _WatchDecorator(Generic[RT]):
         depth: int,
         field: Optional[str]
     ) -> None:
+        """Initialize the watch decorator.
+
+        Args:
+            instance: The reactive instance being watched.
+            priority: Lower values execute first.
+            catch: If set, only handle this specific ``DeltaType``.
+            depth: Maximum propagation depth to respond to.
+            field: If set, only respond to changes on this field name.
+        """
         self.instance = instance
         self.priority = priority
         self.catch = catch
@@ -461,8 +834,26 @@ def watch(
     priority: int = 0,
     catch: Optional[DeltaType] = None
 ) -> _WatchDecorator[RT]:
-    # default watch depth is 1 because we want to capture delta from
-    # itself and from its ReactBase fields by default.
+    """Register a callback that fires when *instance* receives a matching delta.
+
+    Can be used either imperatively (passing *callback*) or as a decorator::
+
+        @watch(player, field="hp")
+        def on_hp_change(instance, delta):
+            print(f"HP changed to {instance.hp}")
+
+    Args:
+        instance: The reactive instance to watch.
+        field: If set, only trigger for changes to this field name.
+        callback: The function to call (if using imperative style).
+        depth: Maximum propagation depth to listen at (default 1 for
+               self and immediate ReactBase children).
+        priority: Lower values execute first.
+        catch: If set, only trigger for this specific ``DeltaType``.
+
+    Returns:
+        A ``_WatchDecorator`` that can be used as a decorator for the callback.
+    """
     if callback:
         instance.reactive_watch(callback, priority, catch, depth, field)
     return _WatchDecorator(instance, priority, catch, depth, field)
@@ -476,6 +867,16 @@ ModifiedArgs = tuple[Optional["ReactiveDelta"], tuple, dict]
 
 
 def method_wrapper(method, mid):
+    """Wrap a container mutating method so it produces a ``ReactiveDelta`` on each call.
+
+    Args:
+        method: The original bound method (e.g. ``list.append``).
+        mid: Integer index identifying the method within its container class.
+
+    Returns:
+        A wrapped callable that invokes ``reactive_modified`` on the instance,
+        calls the original method, and then propagates the resulting delta.
+    """
 
     def wrapped(*args, **kwargs):
         instance, trailing = args[0], args[1:]
@@ -491,6 +892,13 @@ def method_wrapper(method, mid):
 
 
 class RContainer(ReactBase):
+    """Abstract base for reactive container types (RList, RDict, RSet).
+
+    Uses ``__init_subclass__`` to wrap the mutating methods named in the
+    ``on`` parameter so that every mutation generates a ``ReactiveDelta``.
+
+    Subclasses must implement ``reactive_from`` and ``reactive_modified``.
+    """
 
     def __init_subclass__(cls: type, /, on: tuple[str, ...] = (), **kwargs) -> None:
         super().__init_subclass__(**kwargs)
@@ -503,12 +911,40 @@ class RContainer(ReactBase):
     @staticmethod
     @abstractmethod
     def reactive_from(router: ReactRouter, unwrapped: Any) -> "RContainer":
+        """Create a new reactive container from an unwrapped plain container.
+
+        Recursively transforms nested containers and reactive references.
+
+        Args:
+            router: The router that will own the new container.
+            unwrapped: The plain container data (list/dict/set).
+
+        Returns:
+            A new reactive container instance.
+        """
         ...
     @abstractmethod
     def reactive_modified(self, mid: int, args: tuple, kwargs: dict) -> ModifiedArgs:
+        """Produce a ``ReactiveDelta`` for the mutating method identified by *mid*.
+
+        Args:
+            mid: Method index (matches the ``on`` tuple order).
+            args: The original method arguments (excluding ``self``).
+            kwargs: The original keyword arguments.
+
+        Returns:
+            A tuple of ``(delta_or_None, transformed_args, transformed_kwargs)``.
+        """
         ...
     
     def reactive_post_init(self, router: Optional[ReactRouter] = None) -> None:
+        """Initialise internal bookkeeping after construction.
+
+        Assigns the router, context, and (on the server side) a fresh reactive id.
+
+        Args:
+            router: The router to bind to, or ``default_router`` if None.
+        """
         self.__rp_router__ = router or default_router
         self.__rp_context__ = self.__rp_router__.context
         if not self.__rp_context__.is_client:
@@ -517,6 +953,17 @@ class RContainer(ReactBase):
         self.__rp_twcbs__ = {}
 
     def reactive_transform(self, item: Any) -> Any:
+        """Wrap a plain container or connect a reactive child as needed.
+
+        Plain lists/dicts/sets are converted to their reactive counterparts.
+        Already-reactive items are connected to this container.
+
+        Args:
+            item: The item to potentially transform.
+
+        Returns:
+            The transformed item (may be the same object if no wrapping needed).
+        """
         if isinstance(item, ReactBase):
             pass
         elif isinstance(item, list):
@@ -532,6 +979,7 @@ class RContainer(ReactBase):
 
     @override
     def reactive_field_id(self, field: str) -> int:
+        """Containers have no named fields, so always return -1."""
         return -1
 
 # =============================================================================
@@ -539,6 +987,14 @@ class RContainer(ReactBase):
 # =============================================================================
 
 def _id_or_normal(item: Any) -> Any:
+    """Convert a ``ReactBase`` to a ``ReactID``; pass everything else through.
+
+    Args:
+        item: Any value, possibly a ``ReactBase`` instance.
+
+    Returns:
+        A ``ReactID`` if *item* is a ``ReactBase``, otherwise *item* unchanged.
+    """
     if isinstance(item, ReactBase):
         return ReactID(item.__rp_rid__)
     else:
@@ -549,6 +1005,14 @@ class RList(list, RContainer, on=(
     'append', 'extend', 'insert', 'remove', 'pop',
     'clear', 'sort', 'reverse', '__setitem__'
 )):
+    """A reactive list that emits deltas for every mutation.
+
+    Inherits from both ``list`` and ``RContainer``. Every mutating method
+    listed in the ``on`` tuple is automatically wrapped to produce the
+    corresponding ``DeltaType`` (APPEND, EXTEND, INSERT, REMOVE, POP,
+    CLEAR, SORT, REVERSE, SET).
+    """
+
     @override
     def reactive_modified(self, mid: int, args: tuple, kwargs: dict) -> ModifiedArgs:
         match mid:
@@ -615,6 +1079,15 @@ class RList(list, RContainer, on=(
     @override
     @staticmethod
     def reactive_from(router: ReactRouter, unwrapped: Any) -> "RList":
+        """Create an ``RList`` from a plain list, transforming all items.
+
+        Args:
+            router: The router that will own this instance.
+            unwrapped: A plain Python list.
+
+        Returns:
+            A new ``RList`` with all items recursively transformed.
+        """
         container = RList()
         container.reactive_post_init(router)
         for item in cast(list, unwrapped):
@@ -624,6 +1097,15 @@ class RList(list, RContainer, on=(
     @override
     @classmethod
     def reactive_load(cls, router: ReactRouter, data: Any) -> Self:
+        """Reconstruct an ``RList`` from deserialized data on the client side.
+
+        Args:
+            router: The router (and context) to bind to.
+            data: The result of a previous ``reactive_dump()`` call.
+
+        Returns:
+            A fully reconstructed ``RList``.
+        """
         container = cls()
         container.reactive_post_init(router)
         for item in cast(list, data):
@@ -636,6 +1118,11 @@ class RList(list, RContainer, on=(
     
     @override
     def reactive_dump(self) -> list:
+        """Serialize this ``RList``, replacing reactive items with ``ReactID`` refs.
+
+        Returns:
+            A plain list representation.
+        """
         data = []
         for item in self:
             if isinstance(item, ReactBase):
@@ -645,10 +1132,20 @@ class RList(list, RContainer, on=(
     
     @override
     def reactive_reacts(self) -> list[ReactBase]:
+        """Return all ``ReactBase`` items contained in this list.
+
+        Returns:
+            A list of child ``ReactBase`` instances.
+        """
         return [item for item in self if isinstance(item, ReactBase)]
     
     @override
     def reactive_patch(self, delta: "ReactiveDelta"):
+        """Apply an incoming delta to mutate this ``RList`` in place.
+
+        Args:
+            delta: The ``ReactiveDelta`` to apply.
+        """
         match delta.dtp:
             case DeltaType.APPEND:
                 self.append(self.reactive_unpackage(delta.data))
@@ -684,6 +1181,13 @@ class RList(list, RContainer, on=(
 class RDict(dict, RContainer, on=(
     '__setitem__', 'popitem', 'pop', 'clear',
 )):
+    """A reactive dictionary that emits deltas for every mutation.
+
+    Inherits from both ``dict`` and ``RContainer``. Mutating methods in
+    the ``on`` tuple produce the corresponding ``DeltaType`` (SET, POP,
+    REMOVE, CLEAR).
+    """
+
     @override
     def reactive_modified(self, mid: int, args: tuple, kwargs: dict) -> ModifiedArgs:
         match mid:
@@ -716,6 +1220,15 @@ class RDict(dict, RContainer, on=(
     @override
     @staticmethod
     def reactive_from(router: ReactRouter, unwrapped: Any) -> "RDict":
+        """Create an ``RDict`` from a plain dict, transforming all values.
+
+        Args:
+            router: The router that will own this instance.
+            unwrapped: A plain Python dict.
+
+        Returns:
+            A new ``RDict`` with all values recursively transformed.
+        """
         container = RDict()
         container.reactive_post_init(router)
         for key, value in cast(dict, unwrapped).items():
@@ -725,6 +1238,15 @@ class RDict(dict, RContainer, on=(
     @override
     @classmethod
     def reactive_load(cls, router: ReactRouter, data: Any) -> Self:
+        """Reconstruct an ``RDict`` from deserialized data on the client side.
+
+        Args:
+            router: The router (and context) to bind to.
+            data: The result of a previous ``reactive_dump()`` call.
+
+        Returns:
+            A fully reconstructed ``RDict``.
+        """
         container = cls()
         container.reactive_post_init(router)
         for key, value in cast(dict, data).items():
@@ -737,6 +1259,11 @@ class RDict(dict, RContainer, on=(
 
     @override
     def reactive_dump(self) -> dict:
+        """Serialize this ``RDict``, replacing reactive values with ``ReactID`` refs.
+
+        Returns:
+            A plain dict representation.
+        """
         data = {}
         for key, value in self.items():
             if isinstance(value, ReactBase):
@@ -746,10 +1273,26 @@ class RDict(dict, RContainer, on=(
     
     @override
     def reactive_reacts(self) -> list[ReactBase]:
-        return [value for value in self.values() if isinstance(value, ReactBase)]
+        """Return all ``ReactBase`` values contained in this dictionary.
+
+        Returns:
+            A list of child ``ReactBase`` instances.
+        """
+        reacts = []
+        for key, value in self.items():
+            if isinstance(key, ReactBase):
+                reacts.append(key)
+            if isinstance(value, ReactBase):
+                reacts.append(value)
+        return reacts
     
     @override
     def reactive_patch(self, delta: "ReactiveDelta"):
+        """Apply an incoming delta to mutate this ``RDict`` in place.
+
+        Args:
+            delta: The ``ReactiveDelta`` to apply.
+        """
         match delta.dtp:
             case DeltaType.SET:
                 key, value = delta.data
@@ -770,6 +1313,13 @@ class RDict(dict, RContainer, on=(
 class RSet(set, RContainer, on=(
     'add', 'remove', 'clear',
 )):
+    """A reactive set that emits deltas for every mutation.
+
+    Inherits from both ``set`` and ``RContainer``. Mutating methods in
+    the ``on`` tuple produce the corresponding ``DeltaType`` (APPEND for
+    add, REMOVE for remove, CLEAR).
+    """
+
     @override
     def reactive_modified(self, mid: int, args: tuple, kwargs: dict) -> ModifiedArgs:
         match mid:
@@ -795,6 +1345,15 @@ class RSet(set, RContainer, on=(
     @override
     @staticmethod
     def reactive_from(router: ReactRouter, unwrapped: Any) -> "RSet":
+        """Create an ``RSet`` from a plain set, transforming all items.
+
+        Args:
+            router: The router that will own this instance.
+            unwrapped: A plain Python set.
+
+        Returns:
+            A new ``RSet`` with all items recursively transformed.
+        """
         container = RSet()
         container.reactive_post_init(router)
         for item in cast(set, unwrapped):
@@ -804,6 +1363,15 @@ class RSet(set, RContainer, on=(
     @override
     @classmethod
     def reactive_load(cls, router: ReactRouter, data: Any) -> Self:
+        """Reconstruct an ``RSet`` from deserialized data on the client side.
+
+        Args:
+            router: The router (and context) to bind to.
+            data: The result of a previous ``reactive_dump()`` call.
+
+        Returns:
+            A fully reconstructed ``RSet``.
+        """
         container = cls()
         container.reactive_post_init(router)
         for item in cast(set, data):
@@ -816,6 +1384,11 @@ class RSet(set, RContainer, on=(
     
     @override
     def reactive_dump(self) -> set:
+        """Serialize this ``RSet``, replacing reactive items with ``ReactID`` refs.
+
+        Returns:
+            A plain set representation.
+        """
         data = set()
         for item in self:
             if isinstance(item, ReactBase):
@@ -825,10 +1398,20 @@ class RSet(set, RContainer, on=(
     
     @override
     def reactive_reacts(self) -> list[ReactBase]:
+        """Return all ``ReactBase`` items contained in this set.
+
+        Returns:
+            A list of child ``ReactBase`` instances.
+        """
         return [item for item in self if isinstance(item, ReactBase)]
     
     @override
     def reactive_patch(self, delta: "ReactiveDelta"):
+        """Apply an incoming delta to mutate this ``RSet`` in place.
+
+        Args:
+            delta: The ``ReactiveDelta`` to apply.
+        """
         match delta.dtp:
             case DeltaType.APPEND:
                 self.add(self.reactive_unpackage(delta.data))
@@ -843,7 +1426,25 @@ class RSet(set, RContainer, on=(
 # =============================================================================
 
 class ReactiveDelta:
+    """A single serializable change notification.
+
+    Attributes:
+        rid: The reactive id of the instance that changed.
+        tid: The field id for RClass, or type id for CREATE/DELETE deltas.
+        dtp: The kind of change (from ``DeltaType``).
+        data: The change payload, whose meaning depends on *dtp*.
+              Already encoded into JSON-like primitives and ``ReactID`` refs.
+    """
+
     def __init__(self, rid: int, tid: int, dtp: DeltaType, data: Any) -> None:
+        """Initialize the delta.
+
+        Args:
+            rid: Reactive id of the instance that changed.
+            tid: The field id for RClass, or type id for CREATE/DELETE deltas.
+            dtp: The kind of change.
+            data: The change payload (primitives and ``ReactID`` refs).
+        """
         self.rid = rid
         self.tid = tid
         self.dtp = dtp
@@ -853,6 +1454,11 @@ class ReactiveDelta:
         return f"<{self.dtp} with {self.data} at {self.rid}:{self.tid}>"
 
     def serialize(self) -> bytes:
+        """Encode this delta as a binary frame (9-byte header + tagged value).
+
+        Returns:
+            The serialized binary representation.
+        """
         header = (
             self.rid.to_bytes(4, 'little') +
             self.tid.to_bytes(4, 'little') +
@@ -862,6 +1468,15 @@ class ReactiveDelta:
 
     @staticmethod
     def deserialize_from(data: bytes, offset: int) -> tuple["ReactiveDelta", int]:
+        """Decode one delta from *data* starting at *offset*.
+
+        Args:
+            data: The raw byte buffer.
+            offset: The starting byte position.
+
+        Returns:
+            A tuple of ``(decoded_delta, new_offset)``.
+        """
         rid = int.from_bytes(data[offset:offset+4], 'little')
         tid = int.from_bytes(data[offset+4:offset+8], 'little')
         dtp = DeltaType(data[offset+8])
@@ -870,6 +1485,14 @@ class ReactiveDelta:
 
     @staticmethod
     def deserialize(serialized: bytes) -> "ReactiveDelta":
+        """Decode a single ``ReactiveDelta`` from a complete binary frame.
+
+        Args:
+            serialized: The raw serialized bytes.
+
+        Returns:
+            A new ``ReactiveDelta`` instance.
+        """
         d, _ = ReactiveDelta.deserialize_from(serialized, 0)
         return d
 
@@ -884,13 +1507,37 @@ MULTI_DELTA_MAX_BYTES = 65536
 
 
 class MultiDelta:
+    """A batch of ``ReactiveDelta`` objects with binary serialization support.
+
+    The wire format is::
+
+        ┌──────────┬──────────┬───────────┬─────────────────────┐
+        │ Magic (2)│ Ver  (1) │ Count (2) │  Delta × Count      │
+        │ "RD"     │  0x01    │ u16 LE    │                     │
+        └──────────┴──────────┴───────────┴─────────────────────┘
+
+    ``split()`` is used by the server to ensure each packet stays within
+    a configurable byte limit (default 64 KiB).
+    """
+
     def __init__(self, deltas: list[ReactiveDelta]):
+        """Initialize the multi-delta batch.
+
+        Args:
+            deltas: The list of ``ReactiveDelta`` objects in this batch.
+        """
         self.deltas = deltas
 
     def __iter__(self):
+        """Iterate over contained deltas."""
         return iter(self.deltas)
 
     def serialize(self) -> bytes:
+        """Encode all deltas into a single binary packet.
+
+        Returns:
+            The serialized binary representation.
+        """
         header = (
             MULTI_DELTA_MAGIC +
             bytes([MULTI_DELTA_VERSION]) +
@@ -899,6 +1546,17 @@ class MultiDelta:
         return header + b"".join(d.serialize() for d in self.deltas)
 
     def split(self, max_bytes: int = MULTI_DELTA_MAX_BYTES) -> list[bytes]:
+        """Split this multi-delta into multiple packets, each ≤ *max_bytes*.
+
+        Each chunk is a valid ``MultiDelta`` on its own (with magic, version,
+        and count header).
+
+        Args:
+            max_bytes: Maximum byte size per chunk (default 64 KiB).
+
+        Returns:
+            A list of binary packet chunks, each a valid ``MultiDelta``.
+        """
         if not self.deltas:
             return []
         serialized = [d.serialize() for d in self.deltas]
@@ -918,6 +1576,14 @@ class MultiDelta:
 
     @staticmethod
     def _build_packet(items: list[bytes]) -> bytes:
+        """Assemble a binary packet from a list of serialized deltas.
+
+        Args:
+            items: Pre-serialized delta byte strings.
+
+        Returns:
+            A complete ``MultiDelta`` packet as raw bytes.
+        """
         header = (
             MULTI_DELTA_MAGIC +
             bytes([MULTI_DELTA_VERSION]) +
@@ -927,6 +1593,17 @@ class MultiDelta:
 
     @staticmethod
     def deserialize(data: bytes) -> "MultiDelta":
+        """Decode a ``MultiDelta`` from a complete binary packet.
+
+        Args:
+            data: The raw serialized bytes.
+
+        Returns:
+            A new ``MultiDelta`` instance.
+
+        Raises:
+            ValueError: If the magic bytes or version are unrecognized.
+        """
         if data[0:2] != MULTI_DELTA_MAGIC:
             raise ValueError(f"Invalid magic: {data[0:2]!r}")
         version = data[2]
@@ -946,6 +1623,21 @@ class MultiDelta:
 # =============================================================================
 
 def _encode_value(value: Any) -> bytes:
+    """Encode a single value into the ReactPie binary format.
+
+    Uses tagged binary encoding: a one-byte tag followed by type-specific data.
+    Supports None, bool, int (zigzag + LEB128), float (IEEE 754 little-endian),
+    str/bytes (length-prefixed), ReactID, tuple, list, dict, and set.
+
+    Args:
+        value: The value to encode.
+
+    Returns:
+        The encoded binary representation.
+
+    Raises:
+        TypeError: If *value* has an unsupported type.
+    """
     if value is None:
         return bytes([TAG_NULL])
     if isinstance(value, bool):
@@ -986,6 +1678,18 @@ def _encode_value(value: Any) -> bytes:
 
 
 def _decode_value(data: bytes, offset: int) -> tuple[Any, int]:
+    """Decode one tagged value from *data* starting at *offset*.
+
+    Args:
+        data: The raw byte buffer.
+        offset: The starting byte position.
+
+    Returns:
+        A tuple of ``(decoded_value, new_offset)``.
+
+    Raises:
+        ValueError: If the tag byte is unknown.
+    """
     tag = data[offset]
     offset += 1
 
@@ -1055,6 +1759,38 @@ def _decode_value(data: bytes, offset: int) -> tuple[Any, int]:
 # =============================================================================
 
 class RClass(ReactBase):
+    """User-facing reactive data model base class.
+
+    Subclass ``RClass`` and declare fields with ``reactive()`` or
+    ``reactive_self()`` to automatically get reactive change tracking
+    and server→client delta synchronization.
+
+    Example::
+
+        @router
+        class Player(RClass):
+            hp = reactive(int, default=100)
+            name = reactive(str, default="")
+            inventory = reactive(list, default=[])
+            target = reactive_self()
+
+            def __rinit__(self, name: str = ""):
+                self.name = name
+
+            def __post_load__(self):
+                print("Player reconstructed on client")
+
+    **Lifecycle callbacks** (override in subclass):
+        * ``__rinit__(*args, **kwargs)`` — called after field initialization.
+          Use this instead of ``__init__``.
+        * ``__post_load__()`` — called after ``reactive_load()`` reconstructs
+          the instance on the client side.
+
+    **Class arguments**:
+        * ``also`` — tuple of additional ``ReactBase`` types whose type ids
+          should be included alongside this class (used for ``include_type``
+          discovery).
+    """
 
     __reactive__: ClassVar[dict[str, _ReactiveAnchor]]
     __reactive_types__: ClassVar[dict[str, int]]
@@ -1109,6 +1845,13 @@ class RClass(ReactBase):
         cls.__reactive_include__ = include
 
     def __setattr__(self, name: str, value: Any) -> None:
+        """Intercept attribute writes on reactive fields to generate deltas.
+
+        When a reactive field is assigned:
+        * Container types (list/dict/set) are auto-wrapped into RList/RDict/RSet.
+        * Reactive references trigger connect/disconnect lifecycle calls.
+        * An UPDATE delta is generated and propagated.
+        """
         delta = None
         anchor = self.__reactive__.get(name, None)
         old = getattr(self, name, None)
@@ -1144,9 +1887,21 @@ class RClass(ReactBase):
         if delta is not None:
             self.reactive_propagate(delta)
 
-    # mark __init__ as final to prevent overriding in subclasses
     @final
     def __init__(self, *args, **kwargs):
+        """Initialise all reactive fields with defaults/factories, then call ``__rinit__``.
+
+        Marked ``@final`` to prevent accidental overriding in subclasses;
+        use ``__rinit__`` for custom initialization logic.
+
+        Args:
+            *args: Positional arguments forwarded to ``__rinit__``.
+            **kwargs: Keyword arguments forwarded to ``__rinit__``.
+
+        Keyword Args:
+            __override: ``(router, context)`` tuple for manual control.
+            __empty: If True, skip field initialization (used by ``reactive_load``).
+        """
         use_router = default_router
         use_context = default_context
         if hasattr(self, '__reactive_router__'):
@@ -1196,14 +1951,30 @@ class RClass(ReactBase):
         self.__rinit__(*args, **kwargs)
 
     def __post_load__(self):
+        """Called after the instance is reconstructed on the client side.
+
+        Override in subclasses to run custom logic after ``reactive_load``.
+        """
         pass
 
     def __rinit__(self, *args, **kwargs):
+        """Called at the end of ``__init__`` after all fields are set up.
+
+        Override in subclasses instead of ``__init__``. Receives the
+        same positional and keyword arguments passed to the constructor.
+        """
         pass
 
 
     @override
     def reactive_dump(self) -> tuple[Any, ...]:
+        """Serialize this ``RClass`` instance to a tuple of field values.
+
+        Reactive references are replaced with ``ReactID`` placeholders.
+
+        Returns:
+            A tuple of field values in field-declaration order.
+        """
         dump = []
         for key in self.__reactive_rtypes__:
             value = getattr(self, key)
@@ -1215,6 +1986,18 @@ class RClass(ReactBase):
     @override
     @classmethod
     def reactive_load(cls, router: ReactRouter, data: Any) -> Self:
+        """Reconstruct an ``RClass`` instance from deserialized data on the client side.
+
+        Resolves ``ReactID`` references via the router's context and calls
+        ``__post_load__`` after all fields are assigned.
+
+        Args:
+            router: The router (and context) to bind to.
+            data: The result of a previous ``reactive_dump()`` call.
+
+        Returns:
+            A fully reconstructed instance.
+        """
         context = router.context
         instance = cls(__empty=True, __override=(router, context))
         for key, value in zip(cls.__reactive_rtypes__, data):
@@ -1229,6 +2012,11 @@ class RClass(ReactBase):
     
     @override
     def reactive_reacts(self) -> list["ReactBase"]:
+        """Return all reactive child references held by this instance.
+
+        Returns:
+            A list of child ``ReactBase`` instances.
+        """
         reacts = []
         for name, anchor in self.__reactive__.items():
             if anchor.is_reactive:
@@ -1239,10 +2027,23 @@ class RClass(ReactBase):
 
     @override
     def reactive_field_id(self, field: str) -> int:
+        """Return the numeric field id for *field*.
+
+        Args:
+            field: The field name to look up.
+
+        Returns:
+            The numeric field id, or -1 if not reactive.
+        """
         return self.__reactive_types__.get(field, -1)
 
     @override
     def reactive_patch(self, delta: ReactiveDelta) -> None:
+        """Apply an incoming delta to mutate this ``RClass`` instance in place.
+
+        Args:
+            delta: The ``ReactiveDelta`` to apply.
+        """
         match delta.dtp:
             case DeltaType.UPDATE:
                 name = self.__reactive_rtypes__[delta.tid]
@@ -1268,6 +2069,25 @@ def reactive[T](
     factory: Optional[Callable[[], T]] = None,
     is_container: bool | None = None,
 ) -> T:
+    """Declare a reactive field on an ``RClass``.
+
+    Usage::
+
+        class Player(RClass):
+            hp = reactive(int, default=100)
+            name = reactive(str, default="")
+            items = reactive(list, default=[])
+
+    Args:
+        cls: The declared Python type for the field.
+        default: A static default value.
+        factory: A zero-argument callable that produces the default value
+                 (useful for mutable defaults).
+        is_container: Override auto-detection of list/dict/set as containers.
+
+    Returns:
+        An ``_ReactiveAnchor`` descriptor that the metaclass processes.
+    """
     if is_container is None:
         is_container = cls in (list, dict, set)
     return _ReactiveAnchor(
@@ -1281,6 +2101,26 @@ def reactive_self(
     default: Optional[RClass] = None,
     factory: Optional[Callable[[], RClass]] = None
 ) -> Any:
+    """Declare a self-referencing reactive field on an ``RClass``.
+
+    The field type is resolved lazily to the class itself, enabling
+    recursive or graph-like data models.
+
+    Usage::
+
+        class TreeNode(RClass):
+            parent = reactive_self()
+            children = reactive(list, default=[])
+
+    Args:
+        default: A static default value.
+        factory: A zero-argument callable that produces the default value.
+
+    Returns:
+        An ``_ReactiveAnchor`` descriptor marked as a self-reference.
+    """
     return _ReactiveAnchor(
         None, default, factory, False, True, True
     )  # type: ignore
+
+# Fin. ᓚᘏᗢ
