@@ -2,16 +2,21 @@
 # reactpie.core — single-file reactive state framework
 # =============================================================================
 
-import logging
 import struct
+import logging
 import threading
 from enum import Enum
 from heapq import heappush
+from collections import deque
 from abc import abstractmethod, ABC
-from typing import Any, Self, cast, Callable, Optional, ClassVar, final, override
+from typing import (
+    Any, Self, cast, Callable, Optional, ClassVar, final, override,
+    TypeVar, Generic
+)
 
 
-
+T = TypeVar("T")
+RT = TypeVar("RT", bound="ReactBase")
 logging.basicConfig(level=logging.INFO)
 
 
@@ -67,12 +72,20 @@ class _ReactiveAnchor:
 
 class ReactContext:
     _MAX_ID: int = (1 << 32) - 1
+    _types: dict[type, int]
+    _rtypes: dict[int, type]
 
-    def __init__(self):
+    is_client: bool = False
+
+
+    def __init__(self, is_client: bool = False):
         self._lock = threading.Lock()
+        self.is_client = is_client
         self._react_id = 0
         self._live_reacts: dict[int, "ReactBase"] = {}
         self._routers: dict[str, "ReactRouter"] = {}
+        self._types = { RList: 0, RDict: 1, RSet: 2, }
+        self._rtypes = { 0: RList, 1: RDict, 2: RSet, }
 
     def next_react_id(self) -> int:
         with self._lock:
@@ -93,11 +106,11 @@ class ReactContext:
 
     def register(self, instance: "ReactBase"):
         with self._lock:
-            self._live_reacts[instance._rid] = instance
+            self._live_reacts[instance.__rp_rid__] = instance
 
-    def unregister(self, instance: "ReactBase"):
+    def unregister(self, rid: int) -> "ReactBase | None":
         with self._lock:
-            self._live_reacts.pop(instance._rid, None)
+            return self._live_reacts.pop(rid, None)
 
     def create_router(self, name: str) -> "ReactRouter":
         router = ReactRouter(name, self)
@@ -105,25 +118,68 @@ class ReactContext:
             self._routers[name] = router
         return router
 
+    def include_type(self, *multiple_cls: type["ReactBase"]) -> None:
+        visited: set[type["ReactBase"]] = set()
+        pending: deque[type["ReactBase"]] = deque()
 
-default_context = ReactContext()
+        visited.update(multiple_cls)
+        pending.extend(multiple_cls)
+        while len(pending) > 0:
+            cls = pending.popleft()
+            for include in cls.__reactive_include__:
+                if include not in visited:
+                    visited.add(include)
+                    pending.append(include)
+        
+        ordered = sorted(visited, key=lambda x: x.__name__)
+        for cls in ordered:
+            key = len(self._types)
+            self._rtypes[key] = cls
+            self._types[cls] = key
+
+    def get_type_id(self, cls: type["ReactBase"]) -> int:
+        return self._types.get(cls, -1)
+    
+    def get_type(self, tid: int) -> Optional[type["ReactBase"]]:
+        return self._rtypes.get(tid, None)
 
 
 class ReactRouter:
+    name: str
+    context: ReactContext
+
+    _interval: float = 0.0
+    _is_instant: bool = True
+    _router_callback: Optional[Callable[["ReactiveDelta"], None]] = None
+
     def __init__(self, name: str, context: ReactContext):
         self.name = name
         self.context = context
 
-    def __call__[T](self, cls: type[T]) -> type[T]:
+    def __call__(self, cls: type[T]) -> type[T]:
         setattr(cls, '__reactive_router__', self)
         setattr(cls, '__reactive_context__', self.context)
         return cls
 
+
+    def set_mode(self, interval: float = 0) -> Self:
+        self._interval = interval
+        self._is_instant = interval < 0
+        return self
+
     def push_delta(self, delta: "ReactiveDelta"):
-        print(delta)
+        if self._router_callback:
+            try:
+                self._router_callback(delta)
+            except Exception as e:
+                logging.error(f'Error in router callback for {self.name}: {e}')
 
-
-default_router = default_context.create_router('default')
+    def set_callback(self, callback: Callable[["ReactiveDelta"], None]) -> None:
+        self._router_callback = callback
+    
+    @property
+    def is_client(self) -> bool:
+        return self.context.is_client
 
 
 # =============================================================================
@@ -182,18 +238,21 @@ def _decode_leb128_u(data: bytes, offset: int) -> tuple[int, int]:
 # React base class — ReactBase
 # =============================================================================
 
-ReactWatchCallback = Callable[["ReactBase", "ReactiveDelta"], bool | None]
+WatchCallback = Callable[[RT, "ReactiveDelta"], bool | None]
+
 
 class _ReactiveWatchItem:
     def __init__(
         self,
-        callback: ReactWatchCallback,
+        callback: WatchCallback,
         priority: int,
         depth: int,
+        field: int
     ):
-        self.callback: ReactWatchCallback = callback
-        self.priority: int = priority
-        self.depth: int = depth
+        self.callback = callback
+        self.priority = priority
+        self.depth = depth
+        self.field = field
     
     def __lt__(self, other: "_ReactiveWatchItem") -> bool:
         return self.priority < other.priority
@@ -204,24 +263,28 @@ class _ReactiveWatchItem:
     def __ge__(self, other: "_ReactiveWatchItem") -> bool:
         return self.priority >= other.priority
 
-    
+
 ReactWatchCallbacks = list[_ReactiveWatchItem]
 
 
 class ReactBase(ABC):
-    _rid: int
-    _live: int = 0
-    _parent: Optional["ReactBase"] = None
-    _router: "ReactRouter" = default_router
-    _context: "ReactContext" = default_context
+    __rp_rid__: int
+    __rp_live__: int = 0
+    __rp_parent__: Optional["ReactBase"] = None
+    __rp_router__: "ReactRouter"
+    __rp_context__: "ReactContext"
 
-    _watch_callbacks: ReactWatchCallbacks
-    _typed_watch_callbacks: dict[DeltaType, ReactWatchCallbacks]
+    __rp_cmap__: dict[int, int]
+    __rp_wcbs__: ReactWatchCallbacks
+    __rp_twcbs__: dict[DeltaType, ReactWatchCallbacks]
+
+    __reactive_include__: ClassVar[set[type["ReactBase"]]] = set()
 
     def __new__(cls, *args, **kwargs) -> Self:
         instance = super().__new__(cls)
-        instance._watch_callbacks = []
-        instance._typed_watch_callbacks = {}
+        instance.__rp_cmap__ = {}
+        instance.__rp_wcbs__ = []
+        instance.__rp_twcbs__ = {}
         return instance
 
     @abstractmethod
@@ -237,132 +300,178 @@ class ReactBase(ABC):
     def reactive_reacts(self) -> list["ReactBase"]:
         ...
 
+    @abstractmethod
+    def reactive_patch(self, delta: "ReactiveDelta"):
+        ...
+
+    @abstractmethod
+    def reactive_field_id(self, field: str) -> int:
+        ...
+
 
     def reactive_connect(self, react: "ReactBase") -> "ReactBase":
-        react._parent = self
+        react.__rp_parent__ = self
         react.reactive_live()
         return react
 
     def reactive_disconnect(self, react: "ReactBase") -> "ReactBase":
-        react._parent = None
+        react.__rp_parent__ = None
         react.reactive_die()
         return react
     
     def reactive_live(self):
-        if self._live == 0:
-            self._context.register(self)
-            self._router.push_delta(ReactiveDelta(
-                self._rid, 0, DeltaType.CREATE, self.reactive_dump()))
-        self._live += 1
+        if self.__rp_live__ == 0:
+            self.__rp_context__.register(self)
+            if not self.__rp_router__.is_client:
+                self.__rp_router__.push_delta(ReactiveDelta(
+                    self.__rp_rid__, self.__rp_context__.get_type_id(self.__class__),
+                    DeltaType.CREATE, self.reactive_dump()))
+        self.__rp_live__ += 1
     
     def reactive_die(self):
-        if self._live == 0:
+        if self.__rp_live__ == 0:
             return
-        self._live -= 1
-        if self._live == 0:
-            self._context.unregister(self)
-            self._router.push_delta(ReactiveDelta(
-                self._rid, 0, DeltaType.DELETE, None))
+        self.__rp_live__ -= 1
+        if self.__rp_live__ == 0:
+            self.__rp_context__.unregister(self.__rp_rid__)
+            if not self.__rp_router__.is_client:
+                self.__rp_router__.push_delta(ReactiveDelta(
+                    self.__rp_rid__, 0, DeltaType.DELETE, None))
             for react in self.reactive_reacts():
                 react.reactive_die()
 
 
-    def reactive_propagate(self, delta: "ReactiveDelta", depth: int = 0):
+    def reactive_propagate(
+        self,
+        delta: "ReactiveDelta",
+        depth: int = 0,
+        previous: Optional["ReactBase"] = None
+    ) -> None:
         if depth > _max_depth:
             logging.warning(
                 f"ReactDelta propagation exceeds max depth {_max_depth}: \n\t{delta}")
             return
-        self.reactive_call(delta, depth)
-        if depth == 0:
-            self._router.push_delta(delta)
-        if self._parent:
-            self._parent.reactive_propagate(delta, depth + 1)
+        self.reactive_call(delta, depth, previous)
+        if depth == 0 and not self.__rp_context__.is_client:
+            self.__rp_router__.push_delta(delta)
+        if self.__rp_parent__:
+            self.__rp_parent__.reactive_propagate(delta, depth + 1, self)
 
-    def reactive_call(self, delta: "ReactiveDelta", depth):
+    def reactive_call(
+        self,
+        delta: "ReactiveDelta",
+        depth: int,
+        previous: Optional["ReactBase"] = None
+    ) -> None:
+        # get field_id from delta.tid if message is raised from self
+        # otherwise, get field_id from field which stores previous react.
+        field_id = (
+            delta.tid if previous is None
+            else self.__rp_cmap__.get(previous.__rp_rid__, -1)
+        )
+        
+        # callback is called in order of priority when satisfies the following conditions:
+        # 1. callback's depth is less than or equal to delta's depth.
+        # 2. callback's field is less than 0 (catch all fields) or equal to delta's field id.
+        # if callback returns True, then it will stop calling other callbacks.
+
         # call non-typed watch callbacks
-        for item in self._watch_callbacks:
-            d, callback = item.depth, item.callback
-            if depth <= d:
-                if callback(self, delta) is True:
+        for item in self.__rp_wcbs__:
+            if (item.field < 0 or item.field == field_id) and depth <= item.depth:
+                if item.callback(self, delta) is True:
                     break
         # call matched typed watch callbacks
-        if (q := self._typed_watch_callbacks.get(delta.dtp)) is not None:
+        if (q := self.__rp_twcbs__.get(delta.dtp)) is not None:
             for item in q:
-                d, callback = item.depth, item.callback
-                if depth <= d:
-                    if callback(self, delta) is True:
+                if (item.field < 0 or item.field == field_id) and depth <= item.depth:
+                    if item.callback(self, delta) is True:
                         break
 
 
     def reactive_watch(
         self,
-        callback: ReactWatchCallback,
+        callback: WatchCallback,
         priority: int,
         catch: Optional[DeltaType],
-        depth: int
+        depth: int,
+        field: Optional[str]
     ):
-        item = _ReactiveWatchItem(callback, priority, depth)
+        field_id = -1 if field is None else self.reactive_field_id(field)
+        item = _ReactiveWatchItem(callback, priority, depth, field_id)
         if catch is None:
-            if item not in self._watch_callbacks:
-                heappush(self._watch_callbacks, item)
+            if item not in self.__rp_wcbs__:
+                heappush(self.__rp_wcbs__, item)
         else:
-            if (q := self._typed_watch_callbacks.get(catch)) is None:
+            if (q := self.__rp_twcbs__.get(catch)) is None:
                 q = []
-                self._typed_watch_callbacks[catch] = q
+                self.__rp_twcbs__[catch] = q
             if item not in q:
                 heappush(q, item)
 
-    def reactive_cancel(self, callback: ReactWatchCallback):
-        for i, item in enumerate(self._watch_callbacks):
+    def reactive_cancel(self, callback: WatchCallback):
+        for i, item in enumerate(self.__rp_wcbs__):
             if item.callback == callback:
-                self._watch_callbacks.pop(i)
+                self.__rp_wcbs__.pop(i)
                 break
-        for q in self._typed_watch_callbacks.values():
+        for q in self.__rp_twcbs__.values():
             for i, item in enumerate(q):
                 if item.callback == callback:
                     q.pop(i)
                     break
+
+    def reactive_unpackage(self, pack: Any) -> Any:
+        if isinstance(pack, ReactID):
+            return self.__rp_context__.get_live_react(pack.rid)
+        return pack
 
 
 # =============================================================================
 # React watch — reactive_watch
 # =============================================================================
 
-class _WatchDecorator:
+
+class _WatchDecorator(Generic[RT]):
     def __init__(
         self,
-        instance: "ReactBase",
+        instance: RT,
         priority: int,
         catch: Optional[DeltaType],
-        depth: int
+        depth: int,
+        field: Optional[str]
     ) -> None:
         self.instance = instance
         self.priority = priority
         self.catch = catch
         self.depth = depth
-    def __call__(self, method: ReactWatchCallback) -> ReactWatchCallback:
-        self.instance.reactive_watch(method, self.priority, self.catch, self.depth)
+        self.field = field
+    
+    def __call__(self, method: WatchCallback[RT]) -> WatchCallback[RT]:
+        self.instance.reactive_watch(
+            method, self.priority, self.catch, self.depth, self.field)
         return method
 
 
 def watch(
-    instance: "ReactBase", 
-    callback: Optional[ReactWatchCallback] = None,
+    instance: RT, 
+    field: Optional[str] = None,
+    callback: Optional[WatchCallback[RT]] = None,
     *,
-    depth: int = 64,
+    depth: int = 1,
     priority: int = 0,
     catch: Optional[DeltaType] = None
-) -> _WatchDecorator:
+) -> _WatchDecorator[RT]:
+    # default watch depth is 1 because we want to capture delta from
+    # itself and from its ReactBase fields by default.
     if callback:
-        instance.reactive_watch(callback, priority, catch, depth)
-    return _WatchDecorator(instance, priority, catch, depth)
+        instance.reactive_watch(callback, priority, catch, depth, field)
+    return _WatchDecorator(instance, priority, catch, depth, field)
 
 
 # =============================================================================
 # Container type wrapping — method_wrapper, ObservePatching
 # =============================================================================
 
-AnyArgs = tuple[tuple, dict]
+ModifiedArgs = tuple[Optional["ReactiveDelta"], tuple, dict]
 
 
 def method_wrapper(method, mid):
@@ -371,8 +480,10 @@ def method_wrapper(method, mid):
         instance, trailing = args[0], args[1:]
         result = None
         if modified := getattr(instance, 'reactive_modified', None):
-            args, kwargs = modified(mid, trailing, kwargs)
+            delta, args, kwargs = modified(mid, trailing, kwargs)
             result = method(instance, *args, **kwargs)
+            if delta is not None:
+                instance.reactive_propagate(delta)
         return result
 
     return wrapped
@@ -380,8 +491,8 @@ def method_wrapper(method, mid):
 
 class RContainer(ReactBase):
 
-    def __init_subclass__(cls: type, **kwargs) -> None:
-        on = kwargs.get('on', ())
+    def __init_subclass__(cls: type, /, on: tuple[str, ...] = (), **kwargs) -> None:
+        super().__init_subclass__(**kwargs)
         source = cls.__mro__[1]
         for mid, target in enumerate(on):
             if hasattr(source, target):
@@ -393,23 +504,24 @@ class RContainer(ReactBase):
     def reactive_from(router: ReactRouter, unwrapped: Any) -> "RContainer":
         ...
     @abstractmethod
-    def reactive_modified(self, mid: int, args: tuple, kwargs: dict) -> AnyArgs:
+    def reactive_modified(self, mid: int, args: tuple, kwargs: dict) -> ModifiedArgs:
         ...
     
-    def reactive_post_init(self, router: ReactRouter) -> None:
-        self._router = router
-        self._context = router.context
-        self._rid = router.context.next_react_id()
-        self._watch_callbacks = []
-        self._typed_watch_callbacks = {}
+    def reactive_post_init(self, router: Optional[ReactRouter] = None) -> None:
+        self.__rp_router__ = router or default_router
+        self.__rp_context__ = self.__rp_router__.context
+        if not self.__rp_context__.is_client:
+            self.__rp_rid__ = self.__rp_context__.next_react_id()
+        self.__rp_wcbs__ = []
+        self.__rp_twcbs__ = {}
 
     def reactive_transform(self, item: Any) -> Any:
         if isinstance(item, list):
-            item = RList.reactive_from(self._router, item)
+            item = RList.reactive_from(self.__rp_router__, item)
         elif isinstance(item, dict):
-            item = RDict.reactive_from(self._router, item)
+            item = RDict.reactive_from(self.__rp_router__, item)
         elif isinstance(item, set):
-            item = RSet.reactive_from(self._router, item)
+            item = RSet.reactive_from(self.__rp_router__, item)
         elif isinstance(item, ReactBase):
             pass # keep item as is
         else:
@@ -418,13 +530,17 @@ class RContainer(ReactBase):
         self.reactive_connect(item)
         return item
 
+    @override
+    def reactive_field_id(self, field: str) -> int:
+        return -1
+
 # =============================================================================
 # Reactive container types — RList, RDict, RSet
 # =============================================================================
 
 def _id_or_normal(item: Any) -> Any:
     if isinstance(item, ReactBase):
-        return ReactID(item._rid)
+        return ReactID(item.__rp_rid__)
     else:
         return item
 
@@ -434,72 +550,67 @@ class RList(list, RContainer, on=(
     'clear', 'sort', 'reverse', '__setitem__'
 )):
     @override
-    def reactive_modified(self, mid: int, args: tuple, kwargs: dict) -> AnyArgs:
+    def reactive_modified(self, mid: int, args: tuple, kwargs: dict) -> ModifiedArgs:
         match mid:
             case 0:
                 # append
                 transformed = self.reactive_transform(args[0])
-                self.reactive_propagate(ReactiveDelta(
-                    self._rid, 0, DeltaType.APPEND, _id_or_normal(transformed)
-                ))
-                return (transformed, ), kwargs
+                return ReactiveDelta(
+                    self.__rp_rid__, 0, DeltaType.APPEND, _id_or_normal(transformed)
+                ), (transformed, ), kwargs
             case 1:
                 # extend
                 transformed = [self.reactive_transform(item) for item in args[0]]
                 dumped = [_id_or_normal(item) for item in transformed]
-                self.reactive_propagate(ReactiveDelta(
-                    self._rid, 0, DeltaType.EXTEND, dumped
-                ))
-                return (transformed, ), kwargs
+                return ReactiveDelta(
+                    self.__rp_rid__, 0, DeltaType.EXTEND, dumped
+                ), (transformed, ), kwargs
             case 2:
                 # insert
-                transformed = self.reactive_transform(args[1])
-                self.reactive_propagate(ReactiveDelta(
-                    self._rid, 0, DeltaType.INSERT, (args[0], _id_or_normal(transformed))
-                ))
-                return (args[0], transformed, ), kwargs
+                index = self.reactive_transform(args[0])
+                data = self.reactive_transform(args[1])
+                return ReactiveDelta(
+                    self.__rp_rid__, 0, DeltaType.INSERT,
+                    (_id_or_normal(index), _id_or_normal(data))
+                ), (index, data), kwargs
             case 3:
                 # remove
-                self.reactive_propagate(ReactiveDelta(
-                    self._rid, 0, DeltaType.REMOVE, _id_or_normal(args[0])
-                ))
-                return (args[0], ), kwargs
+                value = self.reactive_transform(args[0])
+                return ReactiveDelta(
+                    self.__rp_rid__, 0, DeltaType.REMOVE, _id_or_normal(value)
+                ), (value, ), kwargs
             case 4:
                 # pop
-                index = args[0] if len(args) > 0 else -1
-                self.reactive_propagate(ReactiveDelta(
-                    self._rid, 0, DeltaType.POP, index
-                ))
-                return (index, ), kwargs
+                index = self.reactive_transform(args[0]) if len(args) > 0 else -1
+                return ReactiveDelta(
+                    self.__rp_rid__, 0, DeltaType.POP, _id_or_normal(index)
+                ), (index, ), kwargs
             case 5:
                 # clear
-                self.reactive_propagate(ReactiveDelta(
-                    self._rid, 0, DeltaType.CLEAR, None
-                ))
-                return args, kwargs
+                return ReactiveDelta(
+                    self.__rp_rid__, 0, DeltaType.CLEAR, None
+                ), args, kwargs
             case 6:
                 # sort
                 if kwargs.pop('key', None) is not None:
                     logging.warning("sort with key is not supported")
                 reverse = kwargs.get('reverse', False)
-                self.reactive_propagate(ReactiveDelta(
-                    self._rid, 0, DeltaType.SORT, reverse
-                ))
-                return args, kwargs
+                return ReactiveDelta(
+                    self.__rp_rid__, 0, DeltaType.SORT, reverse
+                ), args, kwargs
             case 7:
                 # reverse
-                self.reactive_propagate(ReactiveDelta(
-                    self._rid, 0, DeltaType.REVERSE, None
-                ))
-                return args, kwargs
+                return ReactiveDelta(
+                    self.__rp_rid__, 0, DeltaType.REVERSE, None
+                ), args, kwargs
             case 8:
                 # __setitem__
+                index = self.reactive_transform(args[0])
                 transformed = self.reactive_transform(args[1])
-                self.reactive_propagate(ReactiveDelta(
-                    self._rid, 0, DeltaType.SET, (args[0], _id_or_normal(transformed))
-                ))
-                return (args[0], transformed, ), kwargs
-        return args, kwargs
+                return ReactiveDelta(
+                    self.__rp_rid__, 0, DeltaType.SET, (_id_or_normal(index), _id_or_normal(transformed))
+                ), (index, transformed, ), kwargs
+        return None, args, kwargs
     
     @override
     @staticmethod
@@ -518,6 +629,8 @@ class RList(list, RContainer, on=(
         for item in cast(list, data):
             if isinstance(item, ReactID):
                 item = router.context.get_live_react(item.rid)
+                if item is not None:
+                    container.reactive_connect(item)
             list.append(container, item)
         return container
     
@@ -526,7 +639,7 @@ class RList(list, RContainer, on=(
         data = []
         for item in self:
             if isinstance(item, ReactBase):
-                item = ReactID(item._rid)
+                item = ReactID(item.__rp_rid__)
             list.append(data, item)
         return data
     
@@ -534,6 +647,36 @@ class RList(list, RContainer, on=(
     def reactive_reacts(self) -> list[ReactBase]:
         return [item for item in self if isinstance(item, ReactBase)]
     
+    @override
+    def reactive_patch(self, delta: "ReactiveDelta"):
+        match delta.dtp:
+            case DeltaType.APPEND:
+                self.append(self.reactive_unpackage(delta.data))
+            case DeltaType.EXTEND:
+                items = [self.reactive_unpackage(item) for item in delta.data]
+                self.extend(items)
+            case DeltaType.INSERT:
+                index, item = delta.data
+                self.insert(
+                    self.reactive_unpackage(index),
+                    self.reactive_unpackage(item))
+            case DeltaType.REMOVE:
+                self.remove(self.reactive_unpackage(delta.data))
+            case DeltaType.POP:
+                self.pop(delta.data)
+            case DeltaType.CLEAR:
+                self.clear()
+            case DeltaType.SORT:
+                self.sort(reverse=delta.data)
+            case DeltaType.REVERSE:
+                self.reverse()
+            case DeltaType.SET:
+                index, item = delta.data
+                self.__setitem__(
+                    self.reactive_unpackage(index),
+                    self.reactive_unpackage(item))
+
+
     def __repr__(self) -> str:
         return f"RList({super().__repr__()})"
 
@@ -542,34 +685,33 @@ class RDict(dict, RContainer, on=(
     '__setitem__', 'popitem', 'pop', 'clear',
 )):
     @override
-    def reactive_modified(self, mid: int, args: tuple, kwargs: dict) -> AnyArgs:
+    def reactive_modified(self, mid: int, args: tuple, kwargs: dict) -> ModifiedArgs:
         match mid:
             case 0:
                 # __setitem__
-                transformed = self.reactive_transform(args[1])
-                self.reactive_propagate(ReactiveDelta(
-                    self._rid, 0, DeltaType.SET, (args[0], _id_or_normal(transformed))
-                ))
-                return (args[0], transformed, ), kwargs
+                key = self.reactive_transform(args[0])
+                value = self.reactive_transform(args[1])
+                return ReactiveDelta(
+                    self.__rp_rid__, 0, DeltaType.SET, (_id_or_normal(key), _id_or_normal(value))
+                ), (key, value), kwargs
             case 1:
                 # popitem
-                self.reactive_propagate(ReactiveDelta(
-                    self._rid, 0, DeltaType.POP, None
-                ))
-                return args, kwargs
+                return ReactiveDelta(
+                    self.__rp_rid__, 0, DeltaType.POP, None
+                ), args, kwargs
             case 2:
                 # pop
-                self.reactive_propagate(ReactiveDelta(
-                    self._rid, 0, DeltaType.REMOVE, args
-                ))
-                return args, kwargs
+                key = self.reactive_transform(args[0])
+                args = (key,) if len(args) == 1 else (key, args[1])
+                return ReactiveDelta(
+                    self.__rp_rid__, 0, DeltaType.REMOVE, _id_or_normal(key)
+                ), args, kwargs
             case 3:
                 # clear
-                self.reactive_propagate(ReactiveDelta(
-                    self._rid, 0, DeltaType.CLEAR, None
-                ))
-                return args, kwargs
-        return args, kwargs
+                return ReactiveDelta(
+                    self.__rp_rid__, 0, DeltaType.CLEAR, None
+                ), args, kwargs
+        return None, args, kwargs
     
     @override
     @staticmethod
@@ -588,6 +730,8 @@ class RDict(dict, RContainer, on=(
         for key, value in cast(dict, data).items():
             if isinstance(value, ReactID):
                 value = router.context.get_live_react(value.rid)
+                if value is not None:
+                    container.reactive_connect(value)
             dict.__setitem__(container, key, value)
         return container
 
@@ -596,7 +740,7 @@ class RDict(dict, RContainer, on=(
         data = {}
         for key, value in self.items():
             if isinstance(value, ReactBase):
-                value = ReactID(value._rid)
+                value = ReactID(value.__rp_rid__)
             data[key] = value
         return data
     
@@ -604,6 +748,21 @@ class RDict(dict, RContainer, on=(
     def reactive_reacts(self) -> list[ReactBase]:
         return [value for value in self.values() if isinstance(value, ReactBase)]
     
+    @override
+    def reactive_patch(self, delta: "ReactiveDelta"):
+        match delta.dtp:
+            case DeltaType.SET:
+                key, value = delta.data
+                self.__setitem__(
+                    self.reactive_unpackage(key),
+                    self.reactive_unpackage(value))
+            case DeltaType.POP:
+                self.popitem()
+            case DeltaType.REMOVE:
+                self.pop(self.reactive_unpackage(delta.data))
+            case DeltaType.CLEAR:
+                self.clear()
+
     def __repr__(self) -> str:
         return f"RDict({super().__repr__()})"
 
@@ -612,28 +771,26 @@ class RSet(set, RContainer, on=(
     'add', 'remove', 'clear',
 )):
     @override
-    def reactive_modified(self, mid: int, args: tuple, kwargs: dict) -> AnyArgs:
+    def reactive_modified(self, mid: int, args: tuple, kwargs: dict) -> ModifiedArgs:
         match mid:
             case 0:
                 # add
                 transformed = self.reactive_transform(args[0])
-                self.reactive_propagate(ReactiveDelta(
-                    self._rid, 0, DeltaType.APPEND, _id_or_normal(transformed)
-                ))
-                return (transformed, ), kwargs
+                return ReactiveDelta(
+                    self.__rp_rid__, 0, DeltaType.APPEND, _id_or_normal(transformed)
+                ), (transformed, ), kwargs
             case 1:
                 # remove
-                self.reactive_propagate(ReactiveDelta(
-                    self._rid, 0, DeltaType.REMOVE, _id_or_normal(args[0])
-                ))
-                return args, kwargs
+                transformed = self.reactive_transform(args[0])
+                return ReactiveDelta(
+                    self.__rp_rid__, 0, DeltaType.REMOVE, _id_or_normal(transformed)
+                ), (transformed, ), kwargs
             case 2:
                 # clear
-                self.reactive_propagate(ReactiveDelta(
-                    self._rid, 0, DeltaType.CLEAR, None
-                ))
-                return args, kwargs
-        return args, kwargs
+                return ReactiveDelta(
+                    self.__rp_rid__, 0, DeltaType.CLEAR, None
+                ), args, kwargs
+        return None, args, kwargs
 
     @override
     @staticmethod
@@ -652,6 +809,8 @@ class RSet(set, RContainer, on=(
         for item in cast(set, data):
             if isinstance(item, ReactID):
                 item = router.context.get_live_react(item.rid)
+                if item is not None:
+                    container.reactive_connect(item)
             set.add(container, item)
         return container
     
@@ -660,7 +819,7 @@ class RSet(set, RContainer, on=(
         data = set()
         for item in self:
             if isinstance(item, ReactBase):
-                item = ReactID(item._rid)
+                item = ReactID(item.__rp_rid__)
             data.add(item)
         return data
     
@@ -668,6 +827,15 @@ class RSet(set, RContainer, on=(
     def reactive_reacts(self) -> list[ReactBase]:
         return [item for item in self if isinstance(item, ReactBase)]
     
+    @override
+    def reactive_patch(self, delta: "ReactiveDelta"):
+        match delta.dtp:
+            case DeltaType.APPEND:
+                self.add(self.reactive_unpackage(delta.data))
+            case DeltaType.REMOVE:
+                self.remove(self.reactive_unpackage(delta.data))
+            case DeltaType.CLEAR:
+                self.clear()
 
 
 # =============================================================================
@@ -693,12 +861,84 @@ class ReactiveDelta:
         return header + _encode_value(self.data)
 
     @staticmethod
+    def deserialize_from(data: bytes, offset: int) -> tuple["ReactiveDelta", int]:
+        rid = int.from_bytes(data[offset:offset+4], 'little')
+        tid = int.from_bytes(data[offset+4:offset+8], 'little')
+        dtp = DeltaType(data[offset+8])
+        value, new_offset = _decode_value(data, offset + 9)
+        return ReactiveDelta(rid, tid, dtp, value), new_offset
+
+    @staticmethod
     def deserialize(serialized: bytes) -> "ReactiveDelta":
-        rid = int.from_bytes(serialized[0:4], 'little')
-        tid = int.from_bytes(serialized[4:8], 'little')
-        dtp = DeltaType(serialized[8])
-        data, _ = _decode_value(serialized, 9)
-        return ReactiveDelta(rid, tid, dtp, data)
+        d, _ = ReactiveDelta.deserialize_from(serialized, 0)
+        return d
+
+
+# =============================================================================
+# MultiDelta — multi-delta binary packet
+# =============================================================================
+
+MULTI_DELTA_MAGIC = b"RD"
+MULTI_DELTA_VERSION = 0x01
+MULTI_DELTA_MAX_BYTES = 65536
+
+
+class MultiDelta:
+    def __init__(self, deltas: list[ReactiveDelta]):
+        self.deltas = deltas
+
+    def __iter__(self):
+        return iter(self.deltas)
+
+    def serialize(self) -> bytes:
+        header = (
+            MULTI_DELTA_MAGIC +
+            bytes([MULTI_DELTA_VERSION]) +
+            len(self.deltas).to_bytes(2, 'little')
+        )
+        return header + b"".join(d.serialize() for d in self.deltas)
+
+    def split(self, max_bytes: int = MULTI_DELTA_MAX_BYTES) -> list[bytes]:
+        if not self.deltas:
+            return []
+        serialized = [d.serialize() for d in self.deltas]
+        chunks: list[bytes] = []
+        chunk_items: list[bytes] = []
+        chunk_size = 5
+        for s in serialized:
+            if chunk_items and chunk_size + len(s) > max_bytes:
+                chunks.append(self._build_packet(chunk_items))
+                chunk_items = []
+                chunk_size = 5
+            chunk_items.append(s)
+            chunk_size += len(s)
+        if chunk_items:
+            chunks.append(self._build_packet(chunk_items))
+        return chunks
+
+    @staticmethod
+    def _build_packet(items: list[bytes]) -> bytes:
+        header = (
+            MULTI_DELTA_MAGIC +
+            bytes([MULTI_DELTA_VERSION]) +
+            len(items).to_bytes(2, 'little')
+        )
+        return header + b"".join(items)
+
+    @staticmethod
+    def deserialize(data: bytes) -> "MultiDelta":
+        if data[0:2] != MULTI_DELTA_MAGIC:
+            raise ValueError(f"Invalid magic: {data[0:2]!r}")
+        version = data[2]
+        if version != MULTI_DELTA_VERSION:
+            raise ValueError(f"Unsupported version: {version}")
+        count = int.from_bytes(data[3:5], 'little')
+        deltas: list[ReactiveDelta] = []
+        offset = 5
+        for _ in range(count):
+            d, offset = ReactiveDelta.deserialize_from(data, offset)
+            deltas.append(d)
+        return MultiDelta(deltas)
 
 
 # =============================================================================
@@ -820,32 +1060,56 @@ class RClass(ReactBase):
     __reactive_types__: ClassVar[dict[str, int]]
     __reactive_rtypes__: ClassVar[tuple[str, ...]]
 
-    __reactive_router__: ClassVar[ReactRouter] = default_router
-    __reactive_context__: ClassVar[ReactContext] = default_context
+    __reactive_router__: ClassVar[ReactRouter]
+    __reactive_context__: ClassVar[ReactContext]
 
-    def __init_subclass__(cls, **kwargs):
+    def __init_subclass__(
+        cls, /, 
+        also: tuple[type["ReactBase"], ...] = (),
+        **kwargs
+    ):
+        super().__init_subclass__(**kwargs)
+
         react_types = {}
-        react_rtypes = []
         react_instances = {}
+        include = set()
         capturing = False
         for base_cls in reversed(cls.__mro__):
             if capturing and base_cls is not cls:
                 react_instances.update(getattr(base_cls, '__reactive__', {}))
                 react_types.update(getattr(base_cls, '__reactive_types__', {}))
+                if issubclass(base_cls, RClass):
+                    # inherit include from base class
+                    include.add(base_cls)
             if base_cls is RClass:
                 capturing = True
 
         for name, value in cls.__dict__.items():
             if isinstance(value, _ReactiveAnchor):
                 react_instances[name] = value
-                react_rtypes.append(name)
                 react_types[name] = len(react_types)
+
+                if value.is_reactive and not value.is_container:
+                    if value.is_self:
+                        # self reference
+                        include.add(cls)
+                    else:
+                        # RClass
+                        include.add(value.cls)
+        include.update(also)
+        
+        react_rtypes = []
+        for name, tid in react_types.items():
+            react_rtypes.append((tid, name))
+        react_rtypes.sort(key=lambda x: x[0])
 
         cls.__reactive__ = react_instances
         cls.__reactive_types__ = react_types
-        cls.__reactive_rtypes__ = tuple(react_rtypes)
+        cls.__reactive_rtypes__ = tuple([name for _, name in react_rtypes])
+        cls.__reactive_include__ = include
 
     def __setattr__(self, name: str, value: Any) -> None:
+        delta = None
         anchor = self.__reactive__.get(name, None)
         old = getattr(self, name, None)
         if anchor:
@@ -853,35 +1117,49 @@ class RClass(ReactBase):
             if anchor.is_container:
                 if not isinstance(value, ReactBase):
                     if anchor.cls is list:
-                        value = RList.reactive_from(self._router, value)
+                        value = RList.reactive_from(self.__rp_router__, value)
                     elif anchor.cls is dict:
-                        value = RDict.reactive_from(self._router, value)
+                        value = RDict.reactive_from(self.__rp_router__, value)
                     elif anchor.cls is set:
-                        value = RSet.reactive_from(self._router, value)
+                        value = RSet.reactive_from(self.__rp_router__, value)
 
             if anchor.is_reactive:
                 data = None
                 if value is not None:
-                    data = ReactID(value._rid)
+                    self.__rp_cmap__[value.__rp_rid__] = self.__reactive_types__[name]
+                    data = ReactID(value.__rp_rid__)
                     self.reactive_connect(value)
-                self.reactive_propagate(ReactiveDelta(
-                    self._rid, self.__reactive_types__[name],
-                    DeltaType.UPDATE, data))
+                delta = ReactiveDelta(
+                    self.__rp_rid__, self.__reactive_types__[name],
+                    DeltaType.UPDATE, data)
                 if old is not None:
+                    self.__rp_cmap__.pop(old.__rp_rid__, None)
                     self.reactive_disconnect(old)
             else:
-                self.reactive_propagate(ReactiveDelta(
-                    self._rid, self.__reactive_types__[name],
-                    DeltaType.UPDATE, value))
+                delta = ReactiveDelta(
+                    self.__rp_rid__, self.__reactive_types__[name],
+                    DeltaType.UPDATE, value)
 
         object.__setattr__(self, name, value)
+        if delta is not None:
+            self.reactive_propagate(delta)
 
     # mark __init__ as final to prevent overriding in subclasses
     @final
     def __init__(self, *args, **kwargs):
-        self._router = self.__reactive_router__
-        self._context = self.__reactive_context__
-        self._rid = self._context.next_react_id()
+        use_router = default_router
+        use_context = default_context
+        if hasattr(self, '__reactive_router__'):
+            use_router = self.__reactive_router__
+        if hasattr(self, '__reactive_context__'):
+            use_context = self.__reactive_context__
+        
+        router, context = kwargs.pop("__override", (None, None))
+        self.__rp_router__ = router or use_router
+        self.__rp_context__ = context or use_context
+
+        if not self.__rp_context__.is_client:
+            self.__rp_rid__ = self.__rp_context__.next_react_id()
 
         is_empty = kwargs.pop("__empty", False)
         if is_empty:
@@ -903,13 +1181,14 @@ class RClass(ReactBase):
 
             if value.is_container:
                 if value.cls is list:
-                    attr = RList.reactive_from(self._router, attr)
+                    attr = RList.reactive_from(self.__rp_router__, attr)
                 elif value.cls is dict:
-                    attr = RDict.reactive_from(self._router, attr)
+                    attr = RDict.reactive_from(self.__rp_router__, attr)
                 elif value.cls is set:
-                    attr = RSet.reactive_from(self._router, attr)
+                    attr = RSet.reactive_from(self.__rp_router__, attr)
 
             if value.is_reactive:
+                self.__rp_cmap__[attr.__rp_rid__] = self.__reactive_types__[name]
                 self.reactive_connect(attr)
 
             object.__setattr__(self, name, attr)
@@ -929,17 +1208,21 @@ class RClass(ReactBase):
         for key in self.__reactive_rtypes__:
             value = getattr(self, key)
             if isinstance(value, ReactBase):
-                value = ReactID(value._rid)
+                value = ReactID(value.__rp_rid__)
             dump.append(value)
         return tuple(dump)
     
     @override
     @classmethod
     def reactive_load(cls, router: ReactRouter, data: Any) -> Self:
-        instance = cls(__empty=True)
+        context = router.context
+        instance = cls(__empty=True, __override=(router, context))
         for key, value in zip(cls.__reactive_rtypes__, data):
             if isinstance(value, ReactID):
-                value = router.context.get_live_react(value.rid)
+                value = context.get_live_react(value.rid)
+                if value is not None:
+                    instance.__rp_cmap__[value.__rp_rid__] = instance.__reactive_types__[key]
+                    instance.reactive_connect(value)
             object.__setattr__(instance, key, value)
         instance.__post_load__()
         return instance
@@ -954,6 +1237,25 @@ class RClass(ReactBase):
                     reacts.append(react)
         return reacts
 
+    @override
+    def reactive_field_id(self, field: str) -> int:
+        return self.__reactive_types__.get(field, -1)
+
+    @override
+    def reactive_patch(self, delta: ReactiveDelta) -> None:
+        match delta.dtp:
+            case DeltaType.UPDATE:
+                name = self.__reactive_rtypes__[delta.tid]
+                data = self.reactive_unpackage(delta.data)
+                setattr(self, name, data)
+
+# =============================================================================
+# Default instance
+# =============================================================================
+
+default_context = ReactContext()
+
+default_router = default_context.create_router('default')
 
 # =============================================================================
 # Reactive markers — reactive(), reactive_self()
