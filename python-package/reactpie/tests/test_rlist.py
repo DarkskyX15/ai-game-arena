@@ -25,22 +25,23 @@ class TestRListAppend:
         assert d.dtp == DeltaType.APPEND
         assert d.data == 3
 
-    def test_append_reactive_child(self, captured_deltas, router):
+    def test_append_reactive_child(self, captured_deltas, router, ctx):
         lst = make_rlist(router)
         from reactpie import RClass, reactive
         class Child(RClass):
             val = reactive(int, default=1)
+        ctx.include_type(Child)
         child = Child()
         captured_deltas.clear()
         lst.append(child)
         assert len(lst) == 1
         assert lst[0] is child
-        assert child._parent is lst
+        assert child.__rp_parent__ is lst
         delta_types = {d.dtp for d in captured_deltas}
         assert DeltaType.APPEND in delta_types
         append_delta = next(d for d in captured_deltas if d.dtp == DeltaType.APPEND)
         assert isinstance(append_delta.data, ReactID)
-        assert append_delta.data.rid == child._rid
+        assert append_delta.data.rid == child.__rp_rid__
 
     def test_append_list_auto_wraps(self, captured_deltas, router):
         lst = make_rlist(router, [1])
@@ -72,10 +73,11 @@ class TestRListExtend:
         assert d.dtp == DeltaType.EXTEND
         assert d.data == [2, 3, 4]
 
-    def test_extend_with_reactive(self, captured_deltas, router):
+    def test_extend_with_reactive(self, captured_deltas, router, ctx):
         from reactpie import RClass, reactive
         class Child(RClass):
             val = reactive(int, default=0)
+        ctx.include_type(Child)
         child1 = Child()
         child2 = Child()
         lst = make_rlist(router)
@@ -117,10 +119,11 @@ class TestRListInsert:
         assert d.dtp == DeltaType.INSERT
         assert d.data == (1, 2)
 
-    def test_insert_reactive_child(self, captured_deltas, router):
+    def test_insert_reactive_child(self, captured_deltas, router, ctx):
         from reactpie import RClass, reactive
         class Child(RClass):
             val = reactive(int, default=0)
+        ctx.include_type(Child)
         child = Child()
         lst = make_rlist(router, [1, 2])
         captured_deltas.clear()
@@ -247,10 +250,11 @@ class TestRListSetItem:
         with pytest.raises(IndexError):
             lst[5] = 99
 
-    def test_setitem_reactive_child(self, captured_deltas, router):
+    def test_setitem_reactive_child(self, captured_deltas, router, ctx):
         from reactpie import RClass, reactive
         class Child(RClass):
             val = reactive(int, default=0)
+        ctx.include_type(Child)
         child = Child()
         lst = make_rlist(router, [1, 2])
         captured_deltas.clear()

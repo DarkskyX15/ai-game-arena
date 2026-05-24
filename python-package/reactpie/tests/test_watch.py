@@ -1,12 +1,14 @@
 import pytest
 from reactpie import RClass, reactive, watch, ReactBase, ReactiveDelta, DeltaType
-from tests.conftest import _test_router
+from tests.conftest import _test_router, _test_ctx
 
 
 @_test_router
 class WatchedObj(RClass):
     x = reactive(int, default=0)
     y = reactive(str, default="")
+
+_test_ctx.include_type(WatchedObj)
 
 
 class TestWatchCallbackDirect:
@@ -18,7 +20,7 @@ class TestWatchCallbackDirect:
             calls.append(delta)
             return False
 
-        watch(obj, cb)
+        watch(obj, callback=cb)
         obj.x = 1
         obj.y = "a"
         obj.x = 2
@@ -32,7 +34,7 @@ class TestWatchCallbackDirect:
             calls.append(delta)
             return True
 
-        watch(obj, cb)
+        watch(obj, callback=cb)
         obj.x = 1
         assert len(calls) == 1
 
@@ -43,7 +45,7 @@ class TestWatchCallbackDirect:
         def on_update(instance, delta):
             update_calls.append(delta)
 
-        watch(obj, on_update, catch=DeltaType.UPDATE)
+        watch(obj, callback=on_update, catch=DeltaType.UPDATE)
         obj.x = 1
         obj.y = "hello"
         assert len(update_calls) == 2
@@ -55,7 +57,7 @@ class TestWatchCallbackDirect:
         def on_clear(instance, delta):
             calls.append(delta)
 
-        watch(obj, on_clear, catch=DeltaType.CLEAR)
+        watch(obj, callback=on_clear, catch=DeltaType.CLEAR)
         obj.x = 1
         obj.y = "test"
         assert len(calls) == 0
@@ -71,8 +73,8 @@ class TestWatchCallbackDirect:
         def cb_deep(instance, delta):
             deep.append(delta)
 
-        watch(obj, cb_shallow, depth=0)
-        watch(obj, cb_deep, depth=10)
+        watch(obj, callback=cb_shallow, depth=0)
+        watch(obj, callback=cb_deep, depth=10)
         obj.x = 1
         assert len(shallow) == 1
         assert len(deep) == 1
@@ -87,8 +89,8 @@ class TestWatchCallbackDirect:
         def cb_low(instance, delta):
             order.append("low")
 
-        watch(obj, cb_low, priority=100)
-        watch(obj, cb_high, priority=0)
+        watch(obj, callback=cb_low, priority=100)
+        watch(obj, callback=cb_high, priority=0)
         obj.x = 1
         assert order[0] == "high"
         assert order[1] == "low"
@@ -128,7 +130,7 @@ class TestWatchCancel:
         def cb(instance, delta):
             calls.append(delta)
 
-        watch(obj, cb)
+        watch(obj, callback=cb)
         obj.x = 1
         assert len(calls) == 1
 
@@ -143,7 +145,7 @@ class TestWatchCancel:
         def cb(instance, delta):
             calls.append(delta)
 
-        watch(obj, cb, catch=DeltaType.UPDATE)
+        watch(obj, callback=cb, catch=DeltaType.UPDATE)
         obj.x = 1
         assert len(calls) == 1
 
@@ -160,7 +162,7 @@ class TestWatchArgumentPassing:
         def cb(instance, delta):
             received_instance.append(instance)
 
-        watch(obj, cb)
+        watch(obj, callback=cb)
         obj.x = 1
         assert received_instance[0] is obj
 
@@ -171,9 +173,9 @@ class TestWatchArgumentPassing:
         def cb(instance, delta):
             received_deltas.append(delta)
 
-        watch(obj, cb)
+        watch(obj, callback=cb)
         obj.x = 42
         d = received_deltas[0]
-        assert d.rid == obj._rid
+        assert d.rid == obj.__rp_rid__
         assert d.dtp == DeltaType.UPDATE
         assert d.data == 42

@@ -23,16 +23,17 @@ class TestRSetAdd:
         s.add(1)
         assert s == {1, 2}
 
-    def test_add_reactive_child(self, captured_deltas, router):
+    def test_add_reactive_child(self, captured_deltas, router, ctx):
         from reactpie import RClass, reactive
         class Child(RClass):
             val = reactive(int, default=0)
+        ctx.include_type(Child)
         child = Child()
         s = make_rset(router)
         captured_deltas.clear()
         s.add(child)
         assert child in s
-        assert child._parent is s
+        assert child.__rp_parent__ is s
         append_delta = next(d for d in captured_deltas if d.dtp == DeltaType.APPEND)
         assert isinstance(append_delta.data, ReactID)
 

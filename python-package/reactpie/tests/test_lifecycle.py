@@ -1,4 +1,5 @@
 import pytest
+from tests.conftest import _test_ctx
 from reactpie import (
     RClass, reactive, reactive_self,
     ReactBase, ReactContext, ReactRouter,
@@ -27,20 +28,20 @@ class Tree(RClass):
 class TestReactiveLiveDie:
     def test_live_increments_count(self):
         obj = Leaf()
-        assert obj._live == 0
+        assert obj.__rp_live__ == 0
         obj.reactive_live()
-        assert obj._live == 1
+        assert obj.__rp_live__ == 1
 
     def test_live_registers_in_context(self, ctx):
         obj = Leaf()
-        assert not ctx.has_live_react(obj._rid)
+        assert not ctx.has_live_react(obj.__rp_rid__)
         obj.reactive_live()
-        assert ctx.has_live_react(obj._rid)
+        assert ctx.has_live_react(obj.__rp_rid__)
 
     def test_die_unregisters_from_context(self, ctx):
         obj = Leaf()
         obj.reactive_live()
-        rid = obj._rid
+        rid = obj.__rp_rid__
         assert ctx.has_live_react(rid)
         obj.reactive_die()
         assert not ctx.has_live_react(rid)
@@ -51,7 +52,7 @@ class TestReactiveLiveDie:
         obj.reactive_live()
         create_deltas = [d for d in captured_deltas if d.dtp == DeltaType.CREATE]
         assert len(create_deltas) == 1
-        assert create_deltas[0].rid == obj._rid
+        assert create_deltas[0].rid == obj.__rp_rid__
 
     def test_die_emits_delete_delta(self, captured_deltas):
         obj = Leaf()
@@ -60,7 +61,7 @@ class TestReactiveLiveDie:
         obj.reactive_die()
         delete_deltas = [d for d in captured_deltas if d.dtp == DeltaType.DELETE]
         assert len(delete_deltas) == 1
-        assert delete_deltas[0].rid == obj._rid
+        assert delete_deltas[0].rid == obj.__rp_rid__
 
 
 class TestConnectDisconnect:
@@ -68,36 +69,36 @@ class TestConnectDisconnect:
         parent = Branch()
         child = Leaf()
         pair = parent.reactive_connect(child)
-        assert child._parent is parent
+        assert child.__rp_parent__ is parent
         assert pair is child
 
     def test_connect_calls_live(self, ctx):
         parent = Branch()
         child = Leaf()
-        assert child._live == 0
-        assert not ctx.has_live_react(child._rid)
+        assert child.__rp_live__ == 0
+        assert not ctx.has_live_react(child.__rp_rid__)
         parent.reactive_connect(child)
-        assert child._live == 1
-        assert ctx.has_live_react(child._rid)
+        assert child.__rp_live__ == 1
+        assert ctx.has_live_react(child.__rp_rid__)
 
     def test_disconnect_clears_parent(self, ctx):
         parent = Branch()
         child = Leaf()
         parent.reactive_connect(child)
         parent.reactive_disconnect(child)
-        assert child._parent is None
-        assert child._live == 0
-        assert not ctx.has_live_react(child._rid)
+        assert child.__rp_parent__ is None
+        assert child.__rp_live__ == 0
+        assert not ctx.has_live_react(child.__rp_rid__)
 
     def test_disconnect_multiple_times(self):
         parent = Branch()
         child = Leaf()
         parent.reactive_connect(child)
-        assert child._live == 1
+        assert child.__rp_live__ == 1
         parent.reactive_connect(child)
-        assert child._live == 2
+        assert child.__rp_live__ == 2
         parent.reactive_disconnect(child)
-        assert child._live == 1
+        assert child.__rp_live__ == 1
 
     def test_disconnect_does_not_die_when_still_live(self, ctx):
         parent1 = Branch()
@@ -105,10 +106,10 @@ class TestConnectDisconnect:
         child = Leaf()
         parent1.reactive_connect(child)
         parent2.reactive_connect(child)
-        assert child._live == 2
+        assert child.__rp_live__ == 2
         parent1.reactive_disconnect(child)
-        assert child._live == 1
-        assert ctx.has_live_react(child._rid)
+        assert child.__rp_live__ == 1
+        assert ctx.has_live_react(child.__rp_rid__)
 
 
 class TestCascadeDie:
@@ -117,10 +118,10 @@ class TestCascadeDie:
         child = Leaf()
         parent.reactive_live()
         parent.leaf = child
-        child_rid = child._rid
+        child_rid = child.__rp_rid__
         assert ctx.has_live_react(child_rid)
         parent.reactive_die()
-        assert not ctx.has_live_react(parent._rid)
+        assert not ctx.has_live_react(parent.__rp_rid__)
         assert not ctx.has_live_react(child_rid)
 
     def test_deep_cascade(self, ctx):
@@ -130,9 +131,9 @@ class TestCascadeDie:
         tree.reactive_live()
         tree.branch = branch
         branch.leaf = leaf
-        leaf_rid = leaf._rid
-        branch_rid = branch._rid
-        tree_rid = tree._rid
+        leaf_rid = leaf.__rp_rid__
+        branch_rid = branch.__rp_rid__
+        tree_rid = tree.__rp_rid__
         tree.reactive_die()
         assert not ctx.has_live_react(tree_rid)
         assert not ctx.has_live_react(branch_rid)
@@ -141,13 +142,13 @@ class TestCascadeDie:
     def test_die_only_when_live_zero(self, ctx):
         child = Leaf()
         child.reactive_live()
-        rid = child._rid
-        child._live = 2
+        rid = child.__rp_rid__
+        child.__rp_live__ = 2
         child.reactive_die()
-        assert child._live == 1
+        assert child.__rp_live__ == 1
         assert ctx.has_live_react(rid)
         child.reactive_die()
-        assert child._live == 0
+        assert child.__rp_live__ == 0
         assert not ctx.has_live_react(rid)
 
 
@@ -157,7 +158,7 @@ class TestContainerLifecycle:
         child = Leaf()
         captured_deltas.clear()
         lst.append(child)
-        assert child._parent is lst
+        assert child.__rp_parent__ is lst
         create_deltas = [d for d in captured_deltas if d.dtp == DeltaType.CREATE]
         assert len(create_deltas) >= 1
 
@@ -166,7 +167,7 @@ class TestContainerLifecycle:
         child = Leaf()
         lst.reactive_live()
         lst.append(child)
-        child_rid = child._rid
+        child_rid = child.__rp_rid__
         assert ctx.has_live_react(child_rid)
         lst.reactive_die()
         assert not ctx.has_live_react(child_rid)
@@ -176,20 +177,22 @@ class TestRClassAutoLifecycle:
     def test_assign_reactive_field_connects(self, ctx):
         parent = Branch()
         child = Leaf()
-        assert child._live == 0
+        assert child.__rp_live__ == 0
         parent.leaf = child
-        assert child._parent is parent
-        assert child._live == 1
-        assert ctx.has_live_react(child._rid)
+        assert child.__rp_parent__ is parent
+        assert child.__rp_live__ == 1
+        assert ctx.has_live_react(child.__rp_rid__)
 
     def test_replace_reactive_field_disconnects_old(self, ctx):
         parent = Branch()
         child1 = Leaf()
         child2 = Leaf()
         parent.leaf = child1
-        old_rid = child1._rid
+        old_rid = child1.__rp_rid__
         parent.leaf = child2
-        assert child1._parent is None
-        assert child1._live == 0
+        assert child1.__rp_parent__ is None
+        assert child1.__rp_live__ == 0
         assert not ctx.has_live_react(old_rid)
-        assert child2._parent is parent
+        assert child2.__rp_parent__ is parent
+
+_test_ctx.include_type(Leaf, Branch, Tree)

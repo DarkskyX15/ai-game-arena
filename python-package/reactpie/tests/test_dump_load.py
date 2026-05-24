@@ -1,4 +1,5 @@
 import pytest
+from tests.conftest import _test_ctx
 from reactpie import (
     RClass, reactive, reactive_self,
     ReactContext, ReactRouter,
@@ -43,7 +44,7 @@ class TestRClassDump:
         data = obj.reactive_dump()
         assert data[0] == "outer"
         assert isinstance(data[1], ReactID)
-        assert data[1].rid == obj.inner._rid
+        assert data[1].rid == obj.inner.__rp_rid__
 
     def test_dump_after_field_change(self, router):
         obj = SimpleDumpLoad()
@@ -72,12 +73,12 @@ class TestRClassLoad:
     def test_load_with_reactive_field(self, router):
         obj = NestedDumpLoad()
         data = obj.reactive_dump()
-        inner_rid = obj.inner._rid
+        inner_rid = obj.inner.__rp_rid__
         del obj
         loaded = NestedDumpLoad.reactive_load(router, data)
         assert loaded.name == "outer"
         assert loaded.inner is not None
-        assert loaded.inner._rid == inner_rid
+        assert loaded.inner.__rp_rid__ == inner_rid
 
     def test_dump_load_roundtrip(self, router):
         obj = SimpleDumpLoad()
@@ -101,7 +102,7 @@ class TestRListDumpLoad:
         lst.append(child)
         data = lst.reactive_dump()
         assert isinstance(data[0], ReactID)
-        assert data[0].rid == child._rid
+        assert data[0].rid == child.__rp_rid__
 
     def test_load_primitives(self, router):
         lst = RList.reactive_from(router, [1, 2, 3])
@@ -156,3 +157,5 @@ class TestRSetDumpLoad:
         has_primitive = any(x == 1 for x in data)
         assert has_react_id
         assert has_primitive
+
+_test_ctx.include_type(SimpleDumpLoad, NestedDumpLoad, ContainerDumpLoad)

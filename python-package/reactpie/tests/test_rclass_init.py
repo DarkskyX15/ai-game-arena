@@ -1,4 +1,5 @@
 import pytest
+from tests.conftest import _test_ctx, _test_router
 from reactpie import RClass, reactive, reactive_self, RList, RDict, RSet, ReactBase
 
 
@@ -36,21 +37,25 @@ class SubclassReactInit(SubclassReactInitBase):
     r_y = reactive(int, default=20)
 
 
+@_test_router
 class RecursiveReactInitBase(RClass):
     r_x = reactive(int, default=40)
 
 
+@_test_router
 class RecursiveReactInit(RClass):
     r_x = reactive(int, default=30)
     r_react = reactive(RecursiveReactInitBase, factory=RecursiveReactInitBase)
 
 
+@_test_router
 class RecursiveReactContainerInit(RClass):
     r_x = reactive(int, factory=lambda: 50)
     r_list = reactive(list, factory=lambda: [1, RecursiveReactInit(100), [3, 2]])
     r_self: "RecursiveReactContainerInit" = reactive_self()
 
 
+@_test_router
 class SelfRefInit(RClass):
     name = reactive(str, default="root")
     child: "SelfRefInit" = reactive_self()
@@ -61,6 +66,7 @@ class NoDefaultInit(RClass):
     b = reactive(str)
 
 
+@_test_router
 class MixedContainerReactiveInit(RClass):
     items = reactive(list, factory=list)
     metadata = reactive(dict, default={})
@@ -84,8 +90,8 @@ class TestBasicAnchorInit:
 
     def test_has_rid(self):
         obj = BasicAnchorInit()
-        assert isinstance(obj._rid, int)
-        assert obj._rid > 0
+        assert isinstance(obj.__rp_rid__, int)
+        assert obj.__rp_rid__ > 0
 
     def test_no_default_or_factory_is_none(self):
         obj = NoDefaultInit()
@@ -162,7 +168,7 @@ class TestRecursiveContainer:
 
     def test_nested_container_parent_links(self):
         obj = RecursiveContainerAnchorInit()
-        assert obj.r_dict["b"]._parent is obj.r_dict
+        assert obj.r_dict["b"].__rp_parent__ is obj.r_dict
 
 
 class TestSubclassInheritance:
@@ -196,8 +202,8 @@ class TestRecursiveReactInit:
 
     def test_reactive_field_is_connected(self):
         obj = RecursiveReactInit()
-        assert obj.r_react._parent is obj
-        assert obj.r_react._live >= 1
+        assert obj.r_react.__rp_parent__ is obj
+        assert obj.r_react.__rp_live__ >= 1
 
     def test_reacts_list(self):
         obj = RecursiveReactInit()
@@ -216,7 +222,7 @@ class TestSelfReferencing:
         b = SelfRefInit(name="child")
         a.child = b
         assert a.child is b
-        assert b._parent is a
+        assert b.__rp_parent__ is a
 
 
 class TestMixedContainerReactive:
@@ -233,3 +239,5 @@ class TestMixedContainerReactive:
     def test_default_empty_dict(self):
         obj = MixedContainerReactiveInit()
         assert dict(obj.metadata) == {}
+
+_test_ctx.include_type(BasicAnchorInit, ContainerAnchorInit, RecursiveContainerAnchorInit, SubclassReactInitBase, SubclassReactInit, RecursiveReactInitBase, RecursiveReactInit, RecursiveReactContainerInit, SelfRefInit, NoDefaultInit, MixedContainerReactiveInit)

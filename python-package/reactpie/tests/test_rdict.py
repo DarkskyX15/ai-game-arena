@@ -43,16 +43,17 @@ class TestRDictSetItem:
         assert isinstance(d["b"], RDict)
         assert dict(d["b"]) == {"nested": "val"}
 
-    def test_setitem_reactive_child(self, captured_deltas, router):
+    def test_setitem_reactive_child(self, captured_deltas, router, ctx):
         from reactpie import RClass, reactive
         class Child(RClass):
             val = reactive(int, default=0)
+        ctx.include_type(Child)
         child = Child()
         d = make_rdict(router, {"a": 1})
         captured_deltas.clear()
         d["child"] = child
         assert d["child"] is child
-        assert child._parent is d
+        assert child.__rp_parent__ is d
         set_delta = next(delta for delta in captured_deltas if delta.dtp == DeltaType.SET)
         assert isinstance(set_delta.data[1], ReactID)
 

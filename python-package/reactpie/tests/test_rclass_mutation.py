@@ -1,4 +1,5 @@
 import pytest
+from tests.conftest import _test_ctx
 from reactpie import RClass, reactive, reactive_self, DeltaType, ReactID
 from tests.conftest import _test_router
 
@@ -38,7 +39,7 @@ class TestRClassSetAttr:
         assert obj.x == 42
         assert len(captured_deltas) == 1
         d = captured_deltas[0]
-        assert d.rid == obj._rid
+        assert d.rid == obj.__rp_rid__
         assert d.dtp == DeltaType.UPDATE
         assert d.data == 42
 
@@ -81,7 +82,7 @@ class TestReactiveChildMutation:
         captured_deltas.clear()
         parent.child = child
         assert parent.child is child
-        assert child._parent is parent
+        assert child.__rp_parent__ is parent
         deltas = captured_deltas
         assert len(deltas) >= 1
         assert deltas[-1].dtp == DeltaType.UPDATE
@@ -95,13 +96,13 @@ class TestReactiveChildMutation:
         captured_deltas.clear()
         parent.child = child2
         assert parent.child is child2
-        assert child2._parent is parent
-        assert child1._parent is None
-        assert child1._live == 0
+        assert child2.__rp_parent__ is parent
+        assert child1.__rp_parent__ is None
+        assert child1.__rp_live__ == 0
         update_deltas = [d for d in captured_deltas if d.dtp == DeltaType.UPDATE]
         assert len(update_deltas) >= 1
         assert isinstance(update_deltas[-1].data, ReactID)
-        assert update_deltas[-1].data.rid == child2._rid
+        assert update_deltas[-1].data.rid == child2.__rp_rid__
 
     def test_set_child_to_none(self, captured_deltas):
         parent = HasReactiveChild()
@@ -110,8 +111,8 @@ class TestReactiveChildMutation:
         captured_deltas.clear()
         parent.child = None
         assert parent.child is None
-        assert child._parent is None
-        assert child._live == 0
+        assert child.__rp_parent__ is None
+        assert child.__rp_live__ == 0
 
 
 class TestContainerFieldAssignment:
@@ -158,8 +159,8 @@ class TestPropagationParent:
         captured_deltas.clear()
         child.x = 99
         delta_rids = {d.rid for d in captured_deltas}
-        assert child._rid in delta_rids
-        assert child._parent is parent
+        assert child.__rp_rid__ in delta_rids
+        assert child.__rp_parent__ is parent
 
     def test_deeply_nested_propagation(self, captured_deltas):
         grandparent = HasReactiveChild(name="gp")
@@ -170,6 +171,8 @@ class TestPropagationParent:
         captured_deltas.clear()
         child.x = 999
         delta_rids = {d.rid for d in captured_deltas}
-        assert child._rid in delta_rids
-        assert child._parent is parent
-        assert parent._parent is grandparent
+        assert child.__rp_rid__ in delta_rids
+        assert child.__rp_parent__ is parent
+        assert parent.__rp_parent__ is grandparent
+
+_test_ctx.include_type(SimpleMut, HasReactiveChild, HasContainer, HasDictField, HasSetField)
