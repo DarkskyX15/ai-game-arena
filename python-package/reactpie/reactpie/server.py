@@ -19,8 +19,8 @@ class ReactServer:
 
     MAX_PACKET_BYTES: int = 65536
 
-    def __init__(self, context: Optional[ReactContext] = None):
-        self._context = context or default_context
+    def __init__(self, context: Optional[ReactContext] = default_context):
+        self._context = context or ReactContext()
         self._context.is_client = False
         self._queue = asyncio.Queue()
         self._tasks = []
@@ -53,6 +53,8 @@ class ReactServer:
         task_loop: asyncio.AbstractEventLoop,
     ) -> None:
         for i, router in enumerate(self._routers):
+            if router._is_instant:
+                continue
             name = f"reactpie-server-batch-{i}"
             buffer = self._buffers[i]
             self._tasks.append(

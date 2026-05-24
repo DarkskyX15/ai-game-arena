@@ -131,7 +131,7 @@ class ReactContext:
                     visited.add(include)
                     pending.append(include)
         
-        ordered = sorted(visited, key=lambda x: x.__name__)
+        ordered = sorted(visited, key=lambda x: f"{x.__module__}.{x.__qualname__}")
         for cls in ordered:
             key = len(self._types)
             self._rtypes[key] = cls
@@ -336,7 +336,8 @@ class ReactBase(ABC):
             self.__rp_context__.unregister(self.__rp_rid__)
             if not self.__rp_router__.is_client:
                 self.__rp_router__.push_delta(ReactiveDelta(
-                    self.__rp_rid__, 0, DeltaType.DELETE, None))
+                    self.__rp_rid__, self.__rp_context__.get_type_id(self.__class__),
+                    DeltaType.DELETE, None))
             for react in self.reactive_reacts():
                 react.reactive_die()
 
@@ -516,16 +517,15 @@ class RContainer(ReactBase):
         self.__rp_twcbs__ = {}
 
     def reactive_transform(self, item: Any) -> Any:
-        if isinstance(item, list):
+        if isinstance(item, ReactBase):
+            pass
+        elif isinstance(item, list):
             item = RList.reactive_from(self.__rp_router__, item)
         elif isinstance(item, dict):
             item = RDict.reactive_from(self.__rp_router__, item)
         elif isinstance(item, set):
             item = RSet.reactive_from(self.__rp_router__, item)
-        elif isinstance(item, ReactBase):
-            pass # keep item as is
         else:
-            # int, str, bool, None, etc.
             return item
         self.reactive_connect(item)
         return item
