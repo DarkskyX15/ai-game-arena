@@ -6,6 +6,8 @@ from .core import (
     ReactContext, ReactRouter, default_context, default_router,
     MultiDelta,
 )
+from .server import ReactServer
+from .client import ReactClient
 
 __all__ = [
     "RClass",
@@ -26,4 +28,6 @@ __all__ = [
     "default_context",
     "default_router",
     "MultiDelta",
+    "ReactServer",
+    "ReactClient",
 ]
