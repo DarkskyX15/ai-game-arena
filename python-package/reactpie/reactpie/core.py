@@ -17,7 +17,7 @@ from typing import (
 
 T = TypeVar("T")
 RT = TypeVar("RT", bound="ReactBase")
-logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger(__name__)
 
 
 # =============================================================================
@@ -169,7 +169,7 @@ class ReactContext:
         """
         react = self._live_reacts.get(rid, None)
         if react is None:
-            logging.warning(f'Null reference to react instance at {rid}')
+            logger.warning(f'Null reference to react instance at {rid}')
         return react
 
     def has_live_react(self, rid: int) -> bool:
@@ -344,7 +344,7 @@ class ReactRouter:
             try:
                 self._router_callback(delta)
             except Exception as e:
-                logging.error(f'Error in router callback for {self.name}: {e}')
+                logger.error(f'Error in router callback for {self.name}: {e}')
 
     def set_callback(self, callback: Callable[["ReactiveDelta"], None]) -> None:
         """Register the callback that receives deltas pushed through this router.
@@ -672,7 +672,7 @@ class ReactBase(ABC):
             previous: The child instance that originated (or forwarded) the delta.
         """
         if depth > _max_depth:
-            logging.warning(
+            logger.warning(
                 f"ReactDelta propagation exceeds max depth {_max_depth}: \n\t{delta}")
             return
         self.reactive_call(delta, depth, previous)
@@ -1057,7 +1057,7 @@ class RList(list, RContainer, on=(
             case 6:
                 # sort
                 if kwargs.pop('key', None) is not None:
-                    logging.warning("sort with key is not supported")
+                    logger.warning("sort with key is not supported")
                 reverse = kwargs.get('reverse', False)
                 return ReactiveDelta(
                     self.__rp_rid__, 0, DeltaType.SORT, reverse
