@@ -132,13 +132,17 @@ class ReactServer:
         return self
 
     def collect(self, *reacts: RClass) -> None:
-        """Mark instances as live so they emit CREATE deltas.
+        """Mark top-level instances as live so they emit ``ROOT`` deltas.
+
+        This is the entry point for adding instances to the reactive tree.
+        Uses ``reactive_live(root=True)`` so clients fire
+        ``LifecycleEvent.CREATE`` callbacks (e.g. ``on_create`` handlers).
 
         Args:
             *reacts: One or more ``RClass`` instances to collect.
         """
         for react in reacts:
-            react.reactive_live()
+            react.reactive_live(root=True)
 
     def create_router(self, name: str) -> ReactRouter:
         """Create a new router in the server's context.

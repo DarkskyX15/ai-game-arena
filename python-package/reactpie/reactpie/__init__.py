@@ -4,7 +4,7 @@ from .core import (
     ReactiveDelta, DeltaType, ReactID,
     ReactBase, RContainer, RList, RDict, RSet,
     ReactContext, ReactRouter, default_context, default_router,
-    MultiDelta,
+    MultiDelta, LifecycleEvent,
 )
 from .server import ReactServer
 from .client import ReactClient

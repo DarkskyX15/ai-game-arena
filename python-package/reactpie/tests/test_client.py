@@ -47,7 +47,7 @@ class TestClientPushCreate:
 
         tid = client._context.get_type_id(ClientTestObj)
         dump = ClientTestObj().reactive_dump()
-        d = ReactiveDelta(99, tid, DeltaType.CREATE, dump)
+        d = ReactiveDelta(99, tid, DeltaType.ROOT, dump)
         packet = MultiDelta([d]).serialize()
         client.push(packet)
         assert len(created) == 1
@@ -102,8 +102,13 @@ class TestClientPushDelete:
         create_d = ReactiveDelta(7, tid, DeltaType.CREATE, dump)
         client.push(MultiDelta([create_d]).serialize())
 
-        delete_d = ReactiveDelta(7, tid, DeltaType.DELETE, None)
-        client.push(MultiDelta([delete_d]).serialize())
+        holder_tid = client._context.get_type_id(RList)
+        holder_dump = [ReactID(7)]
+        holder_d = ReactiveDelta(1, holder_tid, DeltaType.ROOT, holder_dump)
+        client.push(MultiDelta([holder_d]).serialize())
+
+        remove_d = ReactiveDelta(1, 0, DeltaType.REMOVE, ReactID(7))
+        client.push(MultiDelta([remove_d]).serialize())
         assert len(deleted) == 1
         assert deleted[0].__rp_rid__ == 7
 
@@ -115,8 +120,13 @@ class TestClientPushDelete:
         create_d = ReactiveDelta(5, tid, DeltaType.CREATE, dump)
         client.push(MultiDelta([create_d]).serialize())
 
-        delete_d = ReactiveDelta(5, tid, DeltaType.DELETE, None)
-        client.push(MultiDelta([delete_d]).serialize())
+        holder_tid = client._context.get_type_id(RList)
+        holder_dump = [ReactID(5)]
+        holder_d = ReactiveDelta(2, holder_tid, DeltaType.ROOT, holder_dump)
+        client.push(MultiDelta([holder_d]).serialize())
+
+        remove_d = ReactiveDelta(2, 0, DeltaType.REMOVE, ReactID(5))
+        client.push(MultiDelta([remove_d]).serialize())
         assert client._context.get_live_react(5) is None
 
 

@@ -243,7 +243,7 @@ class TestMultiDeltaSerialize:
     def test_multiple_deltas(self):
         d1 = ReactiveDelta(1, 0, DeltaType.UPDATE, 10)
         d2 = ReactiveDelta(2, 1, DeltaType.APPEND, "hello")
-        d3 = ReactiveDelta(3, 0, DeltaType.DELETE, None)
+        d3 = ReactiveDelta(3, 0, DeltaType.CLEAR, None)
         md = MultiDelta([d1, d2, d3])
         data = md.serialize()
         md2 = MultiDelta.deserialize(data)

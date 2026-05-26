@@ -111,7 +111,7 @@ class TestServerCollect:
         create_count = 0
         while not server._queue.empty():
             d = server._queue.get_nowait()
-            if MultiDelta.deserialize(d).deltas[0].dtp == DeltaType.CREATE:
+            if MultiDelta.deserialize(d).deltas[0].dtp == DeltaType.ROOT:
                 create_count += 1
         assert create_count == 1
 

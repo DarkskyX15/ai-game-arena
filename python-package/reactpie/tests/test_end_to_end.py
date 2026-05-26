@@ -2,7 +2,7 @@ import logging
 import asyncio
 import pytest
 from reactpie import (
-    RClass, reactive,
+    RClass, reactive, RList,
     ReactiveDelta, DeltaType, MultiDelta, ReactID,
 )
 from reactpie.server import ReactServer
@@ -64,10 +64,12 @@ class TestEndToEnd:
             deleted.append(instance)
 
         obj = Obj()
-        server.collect(obj)
+        obj.x = 99
+        holder = RList.reactive_from(router, [obj])
+        server.collect(holder)
 
         rid = obj.__rp_rid__
-        obj.reactive_die()
+        holder.remove(obj)
 
         while not server._queue.empty():
             packet = server._queue.get_nowait()

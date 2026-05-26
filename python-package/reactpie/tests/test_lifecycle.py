@@ -54,14 +54,13 @@ class TestReactiveLiveDie:
         assert len(create_deltas) == 1
         assert create_deltas[0].rid == obj.__rp_rid__
 
-    def test_die_emits_delete_delta(self, captured_deltas):
+    def test_die_unregisters_from_context(self, captured_deltas):
         obj = Leaf()
         obj.reactive_live()
-        captured_deltas.clear()
+        rid = obj.__rp_rid__
+        assert obj.__rp_context__.has_live_react(rid)
         obj.reactive_die()
-        delete_deltas = [d for d in captured_deltas if d.dtp == DeltaType.DELETE]
-        assert len(delete_deltas) == 1
-        assert delete_deltas[0].rid == obj.__rp_rid__
+        assert not obj.__rp_context__.has_live_react(rid)
 
 
 class TestConnectDisconnect:
