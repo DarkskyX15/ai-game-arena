@@ -42,7 +42,7 @@ def build_client(done: asyncio.Event | None = None) -> ReactClient:
     bind_router(router)
 
     client = ReactClient(context=ctx)
-    client.include_type(Player, Projectile, GameState)
+    client.include_type(GameState)
 
     @client.on_create(GameState)
     def on_gs(gs: GameState):

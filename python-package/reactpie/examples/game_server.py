@@ -33,7 +33,7 @@ def build_server() -> tuple[ReactServer, GameState]:
     bind_router(router)
 
     server = ReactServer(context=ctx)
-    server.include_type(Player, Projectile, GameState)
+    server.include_type(GameState)
     server.append(router)
 
     game = GameState()

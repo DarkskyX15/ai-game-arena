@@ -38,9 +38,9 @@ class Projectile(RClass):
         self.damage = damage
 
 
-class GameState(RClass):
-    players = reactive(list, default=[])
-    projectiles = reactive(list, default=[])
+class GameState(RClass, also=(Player, Projectile)):
+    players: list[Player] = reactive(list, default=[])
+    projectiles: list[Projectile] = reactive(list, default=[])
     tick = reactive(int, default=0)
 
 
