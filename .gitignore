@@ -13,3 +13,7 @@ temp/
 
 site/
 game-maker/game-maker.yaml
+
+.claude/
+.codex/
+.opencode/
