@@ -7,28 +7,34 @@ name = "reactpie"
 version = "0.1.0"
 description = "Python reactive state management framework with server/client incremental sync"
 readme = "README.md"
-license = {text = "MIT"}
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.12"
 authors = [
-    {name = "ReactPie Authors"},
+    {name = "DarkskyX15", email = "darkskyx@foxmail.com"},
 ]
-keywords = ["reactive", "state-management", "real-time", "game-server", "websocket"]
+keywords = ["reactive", "state-management", "real-time", "game-server", "websocket", "incremental-sync"]
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Intended Audience :: Developers",
-    "License :: OSI Approved :: MIT License",
+    "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
     "Topic :: Software Development :: Libraries :: Python Modules",
     "Topic :: Software Development :: Libraries :: Application Frameworks",
+    "Topic :: Games/Entertainment",
+    "Framework :: AsyncIO",
 ]
 
 [project.urls]
-Homepage = "https://github.com/example/reactpie"
+Homepage = "https://github.com/DarkskyX15/ai-game-arena"
+Repository = "https://github.com/DarkskyX15/ai-game-arena"
+Issues = "https://github.com/DarkskyX15/ai-game-arena/issues"
 
 [tool.setuptools.packages.find]
 include = ["reactpie*"]
+exclude = ["tests*", "examples*"]
 
 [project.optional-dependencies]
 dev = [
